@@ -38,6 +38,14 @@ cd frontend && npm install && npm run dev
 cd backend && uv run python -m planning.solve ../datasets/small.json --timeout 10
 ```
 
+### Mesurer les heuristiques du solveur
+
+```bash
+cd backend && uv run python -m planning.bench ../datasets/medium.json ../datasets/large.json
+```
+
+Résultats et explications : [`docs/solver.md`](docs/solver.md).
+
 ### Sauvegarde et historique
 
 Dans **Mes tournois**, enregistrez le formulaire ou ouvrez un tournoi existant. Générer un

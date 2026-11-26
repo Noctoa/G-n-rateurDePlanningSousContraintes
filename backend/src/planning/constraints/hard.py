@@ -12,7 +12,7 @@ Une valeur est un couple `(slot_id, field_id)`.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from datetime import date
 from itertools import pairwise
 
@@ -39,6 +39,15 @@ class FieldCapacity(Constraint):
     def is_consistent(self, var: Variable, value: Value, assignment: Assignment) -> bool:
         return all(assignment[v] != value for v in self.variables if v != var and v in assignment)
 
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        return a != b
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        value = assignment[var]
+        return [value] if value in domain else []
+
 
 class TeamOneMatchPerSlot(Constraint):
     """H2 : les matchs d'une même équipe sont sur des créneaux distincts."""
@@ -53,6 +62,15 @@ class TeamOneMatchPerSlot(Constraint):
         return all(
             assignment[v][0] != value[0] for v in self.variables if v != var and v in assignment
         )
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        return a[0] != b[0]
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        slot = assignment[var][0]
+        return [b for b in domain if b[0] == slot]
 
 
 class SlotsUnavailable(UnaryConstraint):
@@ -98,10 +116,16 @@ class MinRest(Constraint):
         super().__init__(variables, label)
         self.slots = slots
         self.rest_seconds = rest_minutes * 60
+        self._cache: dict[tuple[str, str], bool] = {}
 
     def _compatible(self, a: str, b: str) -> bool:
-        first, second = sorted((self.slots[a], self.slots[b]), key=lambda s: s.starts_at)
-        return (second.starts_at - first.ends_at).total_seconds() >= self.rest_seconds
+        key = (a, b)
+        ok = self._cache.get(key)
+        if ok is None:
+            first, second = sorted((self.slots[a], self.slots[b]), key=lambda s: s.starts_at)
+            ok = (second.starts_at - first.ends_at).total_seconds() >= self.rest_seconds
+            self._cache[key] = ok
+        return ok
 
     def is_satisfied(self, assignment: Assignment) -> bool:
         slots = sorted(
@@ -119,6 +143,15 @@ class MinRest(Constraint):
             for v in self.variables
             if v != var and v in assignment
         )
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        return self._compatible(a[0], b[0])
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        slot = assignment[var][0]
+        return [b for b in domain if not self._compatible(slot, b[0])]
 
 
 class MaxMatchesPerDay(Constraint):
@@ -145,6 +178,13 @@ class MaxMatchesPerDay(Constraint):
             if v != var and v in assignment and self.day_of[assignment[v][0]] == day
         )
         return same_day + 1 <= self.limit
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        same_day = self.day_of[a[0]] == self.day_of[b[0]]
+        return (2 if same_day else 1) <= self.limit
+
+    def may_prune_pairs(self) -> bool:
+        return self.limit < 2
 
 
 class IncompatibleTeams(Constraint):
@@ -185,6 +225,15 @@ class IncompatibleTeams(Constraint):
             if v in assignment
         )
 
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        return not self._conflict(x, a[0], y, b[0])
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        slot = assignment[var][0]
+        return [b for b in domain if self._conflict(other, b[0], var, slot)]
+
 
 class SlotQuotaMax(Constraint):
     """H8 : au plus `limit` matchs sur le créneau `slot_id`."""
@@ -210,6 +259,34 @@ class SlotQuotaMax(Constraint):
         if value[0] != self.slot_id:
             return True
         return self._count(assignment, exclude=var) + 1 <= self.limit
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        return (a[0] == self.slot_id) + (b[0] == self.slot_id) <= self.limit
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        if assignment[var][0] != self.slot_id or self._count(assignment) < self.limit:
+            return []
+        return [b for b in domain if b[0] == self.slot_id]
+
+    def prune(
+        self,
+        var: Variable,
+        assignment: Assignment,
+        domains: Mapping[Variable, list[Value]],
+        unassigned: Container[Variable],
+    ) -> Iterator[tuple[Variable, list[Value]]]:
+        if assignment[var][0] != self.slot_id or self._count(assignment) < self.limit:
+            return
+        for u in self.variables:
+            if u != var and u in unassigned:
+                removed = [b for b in domains[u] if b[0] == self.slot_id]
+                if removed:
+                    yield u, removed
+
+    def may_prune_pairs(self) -> bool:
+        return self.limit < 2
 
 
 class SlotQuotaMin(Constraint):
@@ -237,3 +314,60 @@ class SlotQuotaMin(Constraint):
             elif assignment[v][0] == self.slot_id:
                 placed += 1
         return placed + unassigned >= self.minimum
+
+    def is_consistent(self, var: Variable, value: Value, assignment: Assignment) -> bool:
+        placed = int(value[0] == self.slot_id)
+        unassigned = 0
+        for v in self.variables:
+            if v == var:
+                continue
+            if v not in assignment:
+                unassigned += 1
+            elif assignment[v][0] == self.slot_id:
+                placed += 1
+        return placed + unassigned >= self.minimum
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        placed = (a[0] == self.slot_id) + (b[0] == self.slot_id)
+        return placed + len(self.variables) - 2 >= self.minimum
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        return self._removed(domain, *self._counts(assignment))
+
+    def _counts(self, assignment: Assignment) -> tuple[int, int]:
+        placed = 0
+        unassigned = 0
+        for v in self.variables:
+            if v not in assignment:
+                unassigned += 1
+            elif assignment[v][0] == self.slot_id:
+                placed += 1
+        return placed, unassigned
+
+    def _removed(self, domain: list[Value], placed: int, unassigned: int) -> list[Value]:
+        if placed + unassigned >= self.minimum + 1:
+            return []  # la variable peut aller ailleurs
+        if placed + unassigned >= self.minimum:
+            return [b for b in domain if b[0] != self.slot_id]  # elle doit y aller
+        return list(domain)
+
+    def prune(
+        self,
+        var: Variable,
+        assignment: Assignment,
+        domains: Mapping[Variable, list[Value]],
+        unassigned: Container[Variable],
+    ) -> Iterator[tuple[Variable, list[Value]]]:
+        placed, free = self._counts(assignment)
+        if placed + free >= self.minimum + 1:
+            return
+        for u in self.variables:
+            if u != var and u in unassigned:
+                removed = self._removed(domains[u], placed, free)
+                if removed:
+                    yield u, removed
+
+    def may_prune_pairs(self) -> bool:
+        return len(self.variables) - 2 < self.minimum

@@ -1,0 +1,504 @@
+{
+  "$schema": "./tournament.schema.json",
+  "name": "National — 32 équipes",
+  "description": "32 équipes en 4 poules de 8, round-robin dans chaque poule (112 matchs), 5 terrains sur 4 jours, avec indisponibilités, incompatibilités et quotas : sert de « gros » jeu pour les benchmarks du solveur.",
+  "format": "round_robin",
+  "teams": [
+    {
+      "id": "ANG",
+      "name": "ANG Club",
+      "pool": "A"
+    },
+    {
+      "id": "BOR",
+      "name": "BOR Club",
+      "pool": "A"
+    },
+    {
+      "id": "BRE",
+      "name": "BRE Club",
+      "pool": "A"
+    },
+    {
+      "id": "CAE",
+      "name": "CAE Club",
+      "pool": "A",
+      "unavailable_slots": [
+        "J3-13h",
+        "J3-14h",
+        "J3-15h"
+      ]
+    },
+    {
+      "id": "CLE",
+      "name": "CLE Club",
+      "pool": "A"
+    },
+    {
+      "id": "DIJ",
+      "name": "DIJ Club",
+      "pool": "A",
+      "unavailable_slots": [
+        "J2-11h",
+        "J2-13h",
+        "J2-14h"
+      ]
+    },
+    {
+      "id": "GRE",
+      "name": "GRE Club",
+      "pool": "A",
+      "unavailable_slots": [
+        "J4-09h",
+        "J4-10h"
+      ]
+    },
+    {
+      "id": "LEH",
+      "name": "LEH Club",
+      "pool": "A",
+      "unavailable_slots": [
+        "J4-13h",
+        "J4-14h"
+      ]
+    },
+    {
+      "id": "LIL",
+      "name": "LIL Club",
+      "pool": "B"
+    },
+    {
+      "id": "LIM",
+      "name": "LIM Club",
+      "pool": "B"
+    },
+    {
+      "id": "LYO",
+      "name": "LYO Club",
+      "pool": "B",
+      "unavailable_slots": [
+        "J1-10h",
+        "J1-11h"
+      ]
+    },
+    {
+      "id": "MAR",
+      "name": "MAR Club",
+      "pool": "B"
+    },
+    {
+      "id": "MET",
+      "name": "MET Club",
+      "pool": "B"
+    },
+    {
+      "id": "MON",
+      "name": "MON Club",
+      "pool": "B"
+    },
+    {
+      "id": "NAN",
+      "name": "NAN Club",
+      "pool": "B"
+    },
+    {
+      "id": "NIM",
+      "name": "NIM Club",
+      "pool": "B",
+      "unavailable_slots": [
+        "J3-14h",
+        "J3-15h",
+        "J3-16h"
+      ]
+    },
+    {
+      "id": "NIC",
+      "name": "NIC Club",
+      "pool": "C"
+    },
+    {
+      "id": "ORL",
+      "name": "ORL Club",
+      "pool": "C",
+      "unavailable_slots": [
+        "J1-13h",
+        "J1-14h"
+      ]
+    },
+    {
+      "id": "PAR",
+      "name": "PAR Club",
+      "pool": "C"
+    },
+    {
+      "id": "PER",
+      "name": "PER Club",
+      "pool": "C"
+    },
+    {
+      "id": "POI",
+      "name": "POI Club",
+      "pool": "C"
+    },
+    {
+      "id": "REI",
+      "name": "REI Club",
+      "pool": "C"
+    },
+    {
+      "id": "REN",
+      "name": "REN Club",
+      "pool": "C",
+      "unavailable_slots": [
+        "J2-14h",
+        "J2-15h",
+        "J2-16h"
+      ]
+    },
+    {
+      "id": "ROU",
+      "name": "ROU Club",
+      "pool": "C"
+    },
+    {
+      "id": "STE",
+      "name": "STE Club",
+      "pool": "D"
+    },
+    {
+      "id": "STR",
+      "name": "STR Club",
+      "pool": "D"
+    },
+    {
+      "id": "TOU",
+      "name": "TOU Club",
+      "pool": "D",
+      "unavailable_slots": [
+        "J4-09h",
+        "J4-10h",
+        "J4-11h",
+        "J4-13h"
+      ]
+    },
+    {
+      "id": "TOL",
+      "name": "TOL Club",
+      "pool": "D",
+      "unavailable_slots": [
+        "J3-14h",
+        "J3-15h",
+        "J3-16h"
+      ]
+    },
+    {
+      "id": "TRO",
+      "name": "TRO Club",
+      "pool": "D",
+      "unavailable_slots": [
+        "J3-14h",
+        "J3-15h",
+        "J3-16h"
+      ]
+    },
+    {
+      "id": "VAL",
+      "name": "VAL Club",
+      "pool": "D"
+    },
+    {
+      "id": "AMI",
+      "name": "AMI Club",
+      "pool": "D"
+    },
+    {
+      "id": "BES",
+      "name": "BES Club",
+      "pool": "D",
+      "unavailable_slots": [
+        "J2-09h",
+        "J2-10h",
+        "J2-11h",
+        "J2-13h"
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "id": "T1",
+      "name": "Terrain 1"
+    },
+    {
+      "id": "T2",
+      "name": "Terrain 2"
+    },
+    {
+      "id": "T3",
+      "name": "Terrain 3"
+    },
+    {
+      "id": "T4",
+      "name": "Terrain 4",
+      "unavailable_slots": [
+        "J1-13h",
+        "J2-13h",
+        "J3-13h",
+        "J4-13h"
+      ]
+    },
+    {
+      "id": "T5",
+      "name": "Terrain 5"
+    }
+  ],
+  "slots": [
+    {
+      "id": "J1-09h",
+      "day": "2026-12-17",
+      "start": "09:00",
+      "duration_minutes": 60,
+      "min_matches": 2
+    },
+    {
+      "id": "J1-10h",
+      "day": "2026-12-17",
+      "start": "10:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-11h",
+      "day": "2026-12-17",
+      "start": "11:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-13h",
+      "day": "2026-12-17",
+      "start": "13:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-14h",
+      "day": "2026-12-17",
+      "start": "14:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-15h",
+      "day": "2026-12-17",
+      "start": "15:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-16h",
+      "day": "2026-12-17",
+      "start": "16:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J1-17h",
+      "day": "2026-12-17",
+      "start": "17:00",
+      "duration_minutes": 60,
+      "max_matches": 2
+    },
+    {
+      "id": "J2-09h",
+      "day": "2026-12-18",
+      "start": "09:00",
+      "duration_minutes": 60,
+      "min_matches": 2
+    },
+    {
+      "id": "J2-10h",
+      "day": "2026-12-18",
+      "start": "10:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-11h",
+      "day": "2026-12-18",
+      "start": "11:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-13h",
+      "day": "2026-12-18",
+      "start": "13:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-14h",
+      "day": "2026-12-18",
+      "start": "14:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-15h",
+      "day": "2026-12-18",
+      "start": "15:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-16h",
+      "day": "2026-12-18",
+      "start": "16:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J2-17h",
+      "day": "2026-12-18",
+      "start": "17:00",
+      "duration_minutes": 60,
+      "max_matches": 2
+    },
+    {
+      "id": "J3-09h",
+      "day": "2026-12-19",
+      "start": "09:00",
+      "duration_minutes": 60,
+      "min_matches": 2
+    },
+    {
+      "id": "J3-10h",
+      "day": "2026-12-19",
+      "start": "10:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-11h",
+      "day": "2026-12-19",
+      "start": "11:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-13h",
+      "day": "2026-12-19",
+      "start": "13:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-14h",
+      "day": "2026-12-19",
+      "start": "14:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-15h",
+      "day": "2026-12-19",
+      "start": "15:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-16h",
+      "day": "2026-12-19",
+      "start": "16:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J3-17h",
+      "day": "2026-12-19",
+      "start": "17:00",
+      "duration_minutes": 60,
+      "max_matches": 2
+    },
+    {
+      "id": "J4-09h",
+      "day": "2026-12-20",
+      "start": "09:00",
+      "duration_minutes": 60,
+      "min_matches": 2
+    },
+    {
+      "id": "J4-10h",
+      "day": "2026-12-20",
+      "start": "10:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-11h",
+      "day": "2026-12-20",
+      "start": "11:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-13h",
+      "day": "2026-12-20",
+      "start": "13:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-14h",
+      "day": "2026-12-20",
+      "start": "14:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-15h",
+      "day": "2026-12-20",
+      "start": "15:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-16h",
+      "day": "2026-12-20",
+      "start": "16:00",
+      "duration_minutes": 60
+    },
+    {
+      "id": "J4-17h",
+      "day": "2026-12-20",
+      "start": "17:00",
+      "duration_minutes": 60,
+      "max_matches": 2
+    }
+  ],
+  "incompatibilities": [
+    {
+      "teams": [
+        "LEH",
+        "BES"
+      ],
+      "reason": "joueurs partagés"
+    },
+    {
+      "teams": [
+        "NIM",
+        "REI"
+      ],
+      "reason": "joueurs partagés"
+    },
+    {
+      "teams": [
+        "LIM",
+        "GRE"
+      ],
+      "reason": "joueurs partagés"
+    },
+    {
+      "teams": [
+        "STE",
+        "LYO"
+      ],
+      "reason": "joueurs partagés"
+    },
+    {
+      "teams": [
+        "TRO",
+        "BRE"
+      ],
+      "reason": "joueurs partagés"
+    },
+    {
+      "teams": [
+        "CAE",
+        "TOU"
+      ],
+      "reason": "joueurs partagés"
+    }
+  ],
+  "rules": {
+    "min_rest_minutes": 60,
+    "max_matches_per_team_per_day": 3
+  }
+}

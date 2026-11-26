@@ -7,6 +7,7 @@ Tournois d'exemple au format JSON, validés par [`tournament.schema.json`](tourn
 |---|---|---|---|---|
 | `small.json` | 6 | 15 | 12 × 2 = 24 | Cas simple, avec indisponibilités, préférences et une incompatibilité |
 | `medium.json` | 16 (2 poules de 8) | 56 | 24 × 4 = 96 | Volume moyen, quotas min/max sur certains créneaux |
+| `large.json` | 32 (4 poules de 8) | 112 | 32 × 5 = 160 | Gros volume : indisponibilités, incompatibilités, quotas, 3 matchs/jour max — hors de portée du backtracking sans heuristiques |
 | `unsolvable.json` | 6 | 15 | 6 × 2 = 12 | **Volontairement insoluble** : pas assez de places |
 
 ## Format (résumé)
