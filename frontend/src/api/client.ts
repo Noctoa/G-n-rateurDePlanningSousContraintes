@@ -142,7 +142,37 @@ export interface JobView {
   stats: SearchStats | null
   diagnosis: Diagnosis | null
   violations: Violation[]
+  score: ScoreReport | null
   error: string | null
+}
+
+/** Contraintes souples : plus le total est bas, meilleur est le planning (0 = parfait). */
+export interface ScoreReport {
+  total: number
+  constraints: ConstraintScore[]
+}
+
+export interface ConstraintScore {
+  id: SoftConstraintId
+  name: string
+  weight: number
+  /** Pénalité brute, indépendante du poids. */
+  penalty: number
+  /** `weight × penalty`. */
+  cost: number
+  details: PenaltyDetail[]
+}
+
+export interface PenaltyDetail {
+  subject: string
+  penalty: number
+  message: string
+  matches: string[]
+}
+
+export interface ScoreResponse {
+  violations: Violation[]
+  score: ScoreReport
 }
 
 export interface InputError {
@@ -178,7 +208,6 @@ export interface SavedTournament {
 
 export interface SavedSchedule extends JobView {
   tournament: Tournament
-  score: number | null
   solver_parameters: { algorithm: string; timeout_seconds: number }
 }
 
@@ -246,6 +275,13 @@ export const api = {
         timeout_seconds: timeoutSeconds,
         tournament_id: tournamentId,
       }),
+    }),
+
+  /** Vérifie et note un planning quelconque (généré, importé, modifié à la main). */
+  scoreSchedule: (tournament: Tournament, schedule: Schedule) =>
+    request<ScoreResponse>('/schedules/score', {
+      method: 'POST',
+      body: JSON.stringify({ tournament, schedule }),
     }),
 
   getSchedule: (jobId: string) => request<JobView>(`/schedules/${jobId}`),

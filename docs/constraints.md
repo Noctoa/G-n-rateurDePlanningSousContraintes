@@ -116,6 +116,15 @@ Score d'un planning valide : $\text{score} = \sum_i w_i \cdot \text{pénalité}_
 le poids de la contrainte $S_i$ (réglable par l'utilisateur, valeurs par défaut ci-dessous).
 Le détail par contrainte est conservé pour expliquer le score.
 
+Implémentation : `backend/src/planning/scoring.py` (`score(tournament, schedule)`), qui relit
+le planning sans passer par le solveur, comme le checker. Chaque planning résolu par l'API
+porte son `score` (total, puis pour chaque contrainte : poids, pénalité brute, coût et causes
+lisibles) ; `POST /api/schedules/score` note n'importe quel planning (importé, modifié à la
+main…). Un poids à 0 annule le coût mais la pénalité reste calculée et expliquée. Deux
+plannings d'un même tournoi se comparent par leur total, à poids égaux : l'UI recalcule
+l'autre planning avec les poids du planning affiché (les pénalités brutes ne dépendent pas
+des poids) et indique les contraintes qui font la différence.
+
 | Id | Nom | Poids par défaut |
 |---|---|---|
 | S1 | PREFERRED_SLOTS | 3 |

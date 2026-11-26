@@ -17,13 +17,17 @@ from planning.api.schemas import (
     SavedSchedule,
     SavedTournament,
     ScheduleRequest,
+    ScoreRequest,
+    ScoreResponse,
     TournamentSummary,
     ValidationReport,
 )
+from planning.checker import validate
 from planning.diagnosis import precheck
 from planning.domain.fixtures import generate_matches
 from planning.domain.models import Tournament
 from planning.persistence import Store, TournamentBusyError
+from planning.scoring import score
 
 router = APIRouter(prefix="/api")
 
@@ -193,6 +197,23 @@ def create_schedule(request: ScheduleRequest, jobs: Jobs) -> JobCreated:
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "tournoi inconnu") from exc
     return JobCreated(job_id=job.id, tournament_id=job.tournament_id, status=job.status)
+
+
+@router.post(
+    "/schedules/score",
+    tags=["plannings"],
+    summary="Évaluer un planning",
+    description="Vérifie les contraintes dures d'un planning quelconque (généré, importé ou "
+    "modifié à la main) et calcule son score souple avec les poids du tournoi. Deux plannings "
+    "d'un même tournoi se comparent par leur `score.total` (plus bas = meilleur) ; le détail "
+    "par contrainte explique l'écart.",
+)
+def score_schedule(request: ScoreRequest) -> ScoreResponse:
+    matches = generate_matches(request.tournament)
+    return ScoreResponse(
+        violations=validate(request.tournament, request.schedule, matches),
+        score=score(request.tournament, request.schedule, matches),
+    )
 
 
 @router.get(

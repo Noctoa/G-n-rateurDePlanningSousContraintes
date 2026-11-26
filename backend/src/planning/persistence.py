@@ -158,13 +158,13 @@ class Store:
             row = session.get(_Schedule, view.job_id)
             if row is not None:
                 row.result = view.model_dump(mode="json")
+                row.score = view.score.total if view.score else None
 
     @staticmethod
     def _schedule(row: _Schedule) -> SavedSchedule:
         return SavedSchedule(
             **row.result,
             tournament=Tournament.model_validate(row.tournament),
-            score=row.score,
             solver_parameters=row.solver_parameters,
         )
 

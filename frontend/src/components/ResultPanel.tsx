@@ -30,6 +30,7 @@ export function ResultPanel({ job }: { job: JobView }) {
           {Math.round(job.stats.elapsed_ms).toLocaleString('fr-FR')} ms
         </p>
       )}
+      {job.score && <p className="small">Score des préférences : {job.score.total}</p>}
       {final && (
         <a className="small" href="#resultat">
           {job.schedule ? 'Voir le planning ↓' : 'Voir le diagnostic ↓'}

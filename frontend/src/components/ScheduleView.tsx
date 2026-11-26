@@ -13,6 +13,7 @@ import {
   type PlacedMatch,
 } from '../lib/schedule.ts'
 import { findSlot, slotGrid } from '../lib/tournament.ts'
+import { ScorePanel, type ComparableSchedule } from './ScorePanel.tsx'
 import { ConflictCard } from './ValidationPanel.tsx'
 
 const POOL_COLORS = 6
@@ -172,7 +173,16 @@ function TeamProgramme({
   )
 }
 
-export function ScheduleView({ job, tournament }: { job: JobView; tournament: Tournament }) {
+export function ScheduleView({
+  job,
+  tournament,
+  others = [],
+}: {
+  job: JobView
+  tournament: Tournament
+  /** Autres plannings du même tournoi, pour comparer les scores. */
+  others?: ComparableSchedule[]
+}) {
   const [selected, setSelected] = useState('')
   if (!job.schedule) return <NoSchedule job={job} />
 
@@ -204,6 +214,7 @@ export function ScheduleView({ job, tournament }: { job: JobView; tournament: To
             value={`${Math.round(job.stats.elapsed_ms).toLocaleString('fr-FR')} ms`}
           />
         )}
+        {job.score && <Stat label="Score (plus bas = mieux)" value={job.score.total} />}
       </dl>
 
       {job.violations.length > 0 && (
@@ -270,6 +281,8 @@ export function ScheduleView({ job, tournament }: { job: JobView; tournament: To
       )}
 
       {team && <TeamProgramme rows={rows} teamId={team.id} name={team.name} />}
+
+      <ScorePanel job={job} others={others} />
 
       <p className="mobile-grid-hint muted small">
         Faites défiler la grille horizontalement pour voir tous les terrains.

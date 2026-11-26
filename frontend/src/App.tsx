@@ -33,6 +33,16 @@ const STEPS = [
   { id: 'schedule', title: 'Planning', detail: 'Génération et résultats' },
 ] as const
 
+/** Deux générations comparables : mêmes matchs à placer (sinon, ce sont deux tournois). */
+function sameMatches(a: JobView, b: JobView) {
+  const ids = (job: JobView) =>
+    job.matches
+      .map((m) => `${m.id}:${m.home}-${m.away}`)
+      .sort()
+      .join()
+  return ids(a) === ids(b)
+}
+
 function loadSelection(): Selection | null {
   try {
     const raw = localStorage.getItem(SELECTION_KEY)
@@ -668,7 +678,22 @@ function App() {
                         : 'Consulter le diagnostic'}
                   </span>
                 </div>
-                <ScheduleView key={job.job_id} job={job} tournament={jobTournament} />
+                <ScheduleView
+                  key={job.job_id}
+                  job={job}
+                  tournament={jobTournament}
+                  others={history.flatMap((item, index) =>
+                    item.score && item.job_id !== job.job_id && sameMatches(item, job)
+                      ? [
+                          {
+                            id: item.job_id,
+                            label: `la génération ${history.length - index}`,
+                            score: item.score,
+                          },
+                        ]
+                      : [],
+                  )}
+                />
                 {job.status === 'timeout' && (
                   <div className="result-actions">
                     <button

@@ -1366,3 +1366,73 @@ button.active-button {
     width: 6rem;
   }
 }
+
+/* --- Score des préférences ------------------------------------------------------------ */
+.score-panel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.score-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem 1rem;
+}
+.score-heading p {
+  margin: 0;
+  max-width: 38rem;
+}
+.score-total {
+  display: grid;
+  justify-items: end;
+  line-height: 1.1;
+}
+.score-total strong {
+  font-size: 1.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.score-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.score-table tfoot th {
+  color: var(--text);
+  font-size: 0.95rem;
+  border-bottom: none;
+}
+.score-table tr.disabled td {
+  color: var(--muted);
+}
+.score-ok {
+  color: var(--ok);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.score-details summary {
+  cursor: pointer;
+}
+.score-details ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.score-table .gain {
+  color: var(--ok);
+  font-weight: 600;
+}
+.score-table .loss {
+  color: var(--danger);
+  font-weight: 600;
+}
+.score-comparison {
+  display: grid;
+  gap: 0.5rem;
+  overflow-x: auto;
+}

@@ -142,7 +142,7 @@ export function ScheduleHistory({
                 )}
                 <span className="small muted">
                   Limite : {schedule.timeout_seconds} s
-                  {schedule.score !== null ? ` · Score : ${schedule.score}` : ''}
+                  {schedule.score ? ` · Score : ${schedule.score.total}` : ''}
                 </span>
               </button>
             </li>

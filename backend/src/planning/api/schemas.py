@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from planning.checker import Violation
 from planning.diagnosis import Conflict, Diagnosis
 from planning.domain.models import Match, Schedule, Tournament
+from planning.scoring import ScoreReport
 
 MAX_TIMEOUT_SECONDS = 60.0
 """Plafond côté serveur : aucun job ne peut monopoliser un worker plus longtemps."""
@@ -66,6 +67,18 @@ class ValidationReport(BaseModel):
 
 
 # --- /schedules --------------------------------------------------------------------------
+
+
+class ScoreRequest(BaseModel):
+    tournament: Tournament
+    schedule: Schedule
+
+
+class ScoreResponse(BaseModel):
+    violations: list[Violation] = Field(
+        description="Contraintes dures non respectées (vide = planning valide)."
+    )
+    score: ScoreReport
 
 
 class ScheduleRequest(BaseModel):
@@ -132,6 +145,11 @@ class JobView(BaseModel):
         default=[],
         description="Résultat du vérificateur indépendant sur le planning (vide = valide).",
     )
+    score: ScoreReport | None = Field(
+        default=None,
+        description="Contraintes souples : score pondéré (plus bas = meilleur) et détail des "
+        "pénalités. Présent si `solved`.",
+    )
     error: str | None = None
 
 
@@ -151,5 +169,4 @@ class SavedTournament(BaseModel):
 
 class SavedSchedule(JobView):
     tournament: Tournament = Field(description="Instantané du tournoi lors de la génération.")
-    score: float | None = Field(default=None, description="Non calculé avant l'issue #12.")
     solver_parameters: dict[str, str | float]

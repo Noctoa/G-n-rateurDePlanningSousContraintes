@@ -106,7 +106,10 @@ def test_history_survives_restart_and_keeps_each_tournament_snapshot(tmp_path: P
             "algorithm": "backtracking",
             "timeout_seconds": 3,
         }
-        assert history[1]["score"] is None  # le score souple arrive dans l'issue #12
+        assert history[1]["score"] == old_result["score"]
+        assert history[1]["score"]["total"] == sum(
+            c["cost"] for c in history[1]["score"]["constraints"]
+        )
         assert client.get(f"/api/schedules/{first['job_id']}").json() == old_result
         assert client.delete(f"/api/schedules/{first['job_id']}").json() == old_result
         assert client.delete(f"/api/tournaments/{tournament_id}").status_code == 204

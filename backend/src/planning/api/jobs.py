@@ -25,6 +25,7 @@ from planning.domain.fixtures import generate_matches
 from planning.domain.models import Tournament
 from planning.persistence import Store
 from planning.planner import PlanningReport, plan
+from planning.scoring import score
 from planning.solver.backtracking import SolveStatus
 from planning.solver.tournament import to_schedule
 
@@ -89,6 +90,7 @@ def job_view(job: Job) -> JobView:
         if report.result.assignment is not None:
             view.schedule = to_schedule(report.result.assignment)
             view.violations = validate(job.tournament, view.schedule, report.matches)
+            view.score = score(job.tournament, view.schedule, report.matches)
     return view
 
 
