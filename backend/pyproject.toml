@@ -34,6 +34,9 @@ addopts = "-q"
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
 [dependency-groups]
+bench = [
+    "matplotlib>=3.9",
+]
 dev = [
     "httpx>=0.28.1",
     "mypy>=2.4.1",

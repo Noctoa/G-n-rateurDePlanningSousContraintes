@@ -46,6 +46,17 @@ cd backend && uv run python -m planning.bench ../datasets/medium.json ../dataset
 
 Résultats et explications : [`docs/solver.md`](docs/solver.md).
 
+### Benchmarks de passage à l'échelle
+
+```bash
+cd backend && uv sync --group bench   # matplotlib, pour les graphiques
+uv run --group bench python -m planning.benchmarks --sweep teams 8 16 32 64 --seeds 5 --out ../docs/benchmarks
+uv run python -m planning.generator --teams 64 --seed 3 -o tournoi.json   # un tournoi aléatoire
+```
+
+Protocole, résultats (8 → 128 équipes, marge, densité d'indisponibilités) et analyse :
+[`docs/benchmarks.md`](docs/benchmarks.md).
+
 ### Optimiser les préférences (recuit simulé)
 
 ```bash
