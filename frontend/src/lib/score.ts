@@ -1,5 +1,5 @@
 // Comparaison de deux plannings par leur score souple (fonctions pures, sans React).
-import type { ScoreReport, SoftConstraintId } from '../api/client.ts'
+import type { CurvePoint, ScoreReport, SoftConstraintId } from '../api/client.ts'
 
 export interface ComparisonRow {
   id: SoftConstraintId
@@ -74,4 +74,12 @@ export function explainComparison(cmp: Comparison, otherLabel: string): string {
     losses && `${otherLabel} fait mieux sur ${losses}`,
   ].filter(Boolean)
   return `${head}${parts.length ? ' : ' + parts.join(' ; ') : ''}.`
+}
+
+/** Courbe du recuit simulé au format CSV (même colonnes que `planning.optimize --csv`). */
+export function curveCsv(curve: CurvePoint[]): string {
+  const rows = curve.map((p) =>
+    [p.iteration, p.elapsed_ms, p.temperature, p.current, p.best].join(','),
+  )
+  return ['iteration,temps_ms,temperature,score_courant,meilleur', ...rows].join('\n') + '\n'
 }

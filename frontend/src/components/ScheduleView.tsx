@@ -282,7 +282,7 @@ export function ScheduleView({
 
       {team && <TeamProgramme rows={rows} teamId={team.id} name={team.name} />}
 
-      <ScorePanel job={job} others={others} />
+      <ScorePanel job={job} others={others} fileBase={slug(tournament.name)} />
 
       <p className="mobile-grid-hint muted small">
         Faites défiler la grille horizontalement pour voir tous les terrains.

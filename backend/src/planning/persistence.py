@@ -146,8 +146,11 @@ class Store:
                     tournament=tournament.model_dump(mode="json", by_alias=True),
                     result=view.model_dump(mode="json"),
                     solver_parameters={
-                        "algorithm": "backtracking",
+                        "algorithm": "backtracking + recuit simulé"
+                        if view.optimization_seconds > 0
+                        else "backtracking",
                         "timeout_seconds": view.timeout_seconds,
+                        "optimization_seconds": view.optimization_seconds,
                     },
                     created_at=view.created_at.isoformat(),
                 )

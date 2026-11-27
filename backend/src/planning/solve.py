@@ -1,6 +1,6 @@
 """Planifie un tournoi depuis la ligne de commande : planning ou diagnostic d'échec.
 
-uv run python -m planning.solve ../datasets/small.json [--timeout 10]
+uv run python -m planning.solve ../datasets/small.json [--timeout 10] [--optimize 3]
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from planning.checker import validate
 from planning.diagnosis import Feasibility
 from planning.domain import Tournament, load_tournament
 from planning.planner import PlanningReport, plan
+from planning.scoring import score
 from planning.solver import to_schedule
 
 _DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
@@ -42,6 +43,19 @@ def render(tournament: Tournament, report: PlanningReport) -> str:
 
     violations = validate(tournament, to_schedule(result.assignment), matches)
     lines.append(f"vérification indépendante : {len(violations)} violation(s)")
+    soft = score(tournament, to_schedule(result.assignment), matches)
+    opt = report.optimization
+    lines.append(
+        f"score des préférences : {soft.total}"
+        + (
+            f" (recuit simulé : {opt.initial_cost} → {opt.best_cost} en "
+            f"{opt.elapsed_seconds:.2f} s, arrêt : {opt.stop_reason})"
+            if opt
+            else ""
+        )
+        + "  —  "
+        + ", ".join(f"{c.id} {c.cost}" for c in soft.constraints)
+    )
     lines += [f"  ✗ {v.constraint or 'planning'} — {v.message}" for v in violations]
 
     by_id = {m.id: m for m in matches}
@@ -65,10 +79,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tournament", help="fichier JSON du tournoi")
     parser.add_argument("--timeout", type=float, default=10.0, help="en secondes (défaut : 10)")
+    parser.add_argument(
+        "--optimize",
+        type=float,
+        default=3.0,
+        help="durée max. du recuit simulé en secondes (défaut : 3 ; 0 = désactivé)",
+    )
     args = parser.parse_args(argv)
 
     tournament = load_tournament(args.tournament)
-    report = plan(tournament, args.timeout)
+    report = plan(tournament, args.timeout, optimization_seconds=args.optimize)
     print(render(tournament, report))
     return 0 if report.diagnosis.feasibility is Feasibility.FEASIBLE else 1
 

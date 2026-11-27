@@ -77,6 +77,7 @@ function App() {
   const [job, setJob] = useState<JobView | null>(null)
   const [jobTournament, setJobTournament] = useState<Tournament | null>(null)
   const [timeout, setTimeoutSeconds] = useState(10)
+  const [optimization, setOptimizationSeconds] = useState(3)
   const [selection, setSelection] = useState<Selection | null>(loadSelection)
   const [tournaments, setTournaments] = useState<SavedTournament[]>([])
   const [historyResult, setHistoryResult] = useState<{
@@ -274,6 +275,7 @@ function App() {
     setJob(schedule)
     setJobTournament(schedule.tournament)
     setTimeoutSeconds(schedule.timeout_seconds)
+    setOptimizationSeconds(schedule.optimization_seconds ?? 0)
     if (!FINAL_STATUSES.has(schedule.status)) {
       const controller = new AbortController()
       polling.current = controller
@@ -295,7 +297,12 @@ function App() {
     setJob(null)
     setJobTournament(snapshot)
     try {
-      const created = await api.createSchedule(snapshot, timeoutSeconds, selectedId ?? undefined)
+      const created = await api.createSchedule(
+        snapshot,
+        timeoutSeconds,
+        selectedId ?? undefined,
+        optimization,
+      )
       setSelection({ id: created.tournament_id, snapshot: JSON.stringify(snapshot) })
       setLibraryVersion((value) => value + 1)
       await follow(created.job_id, controller)
@@ -621,6 +628,23 @@ function App() {
                   />
                   <span className="muted">s</span>
                 </label>
+                <label
+                  className="field inline"
+                  title="Après avoir trouvé un planning valide, le recuit simulé cherche à mieux respecter les préférences pendant au plus cette durée (0 = désactivé)."
+                >
+                  <span>Optimisation des préférences</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    aria-label="Durée de l’optimisation des préférences"
+                    value={optimization}
+                    onChange={(e) =>
+                      setOptimizationSeconds(Math.min(60, Math.max(0, Number(e.target.value))))
+                    }
+                  />
+                  <span className="muted">s</span>
+                </label>
                 <button
                   className="primary"
                   disabled={busy || !canSave}
@@ -646,7 +670,10 @@ function App() {
               <div className="planning-empty" role="status">
                 <span className="loading-ring" aria-hidden="true" />
                 <h2>Recherche d’un planning</h2>
-                <p className="muted">Les matchs sont placés en respectant vos contraintes.</p>
+                <p className="muted">
+                  Les matchs sont placés en respectant vos contraintes, puis les préférences sont
+                  optimisées.
+                </p>
               </div>
             )}
             {!job && !submitting && (

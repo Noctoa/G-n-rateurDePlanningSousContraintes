@@ -1434,5 +1434,60 @@ button.active-button {
 .score-comparison {
   display: grid;
   gap: 0.5rem;
+  min-width: 0;
+}
+.table-scroll {
   overflow-x: auto;
+}
+
+/* --- Recuit simulé ------------------------------------------------------------------- */
+.optimization {
+  display: grid;
+  gap: 0.5rem;
+}
+.optimization figure {
+  margin: 0;
+}
+.optimization-curve {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-size: 11px;
+}
+.optimization-curve text {
+  fill: var(--muted);
+}
+.optimization-curve .grid {
+  stroke: var(--border);
+}
+.optimization-curve polyline {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.optimization-curve .best {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.optimization-curve .current {
+  stroke: var(--accent);
+  stroke-opacity: 0.35;
+  stroke-width: 1.2;
+}
+.legend {
+  display: inline-block;
+  width: 1rem;
+  height: 0;
+  vertical-align: middle;
+  border-top: 2.5px solid var(--accent);
+}
+.legend.current {
+  border-top-width: 1.2px;
+  opacity: 0.45;
+  margin-left: 0.5rem;
+}
+@media (max-width: 640px) {
+  /* Le SVG est mis à l'échelle : on grossit le texte pour qu'il reste lisible. */
+  .optimization-curve {
+    font-size: 22px;
+  }
 }

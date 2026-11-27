@@ -46,6 +46,15 @@ cd backend && uv run python -m planning.bench ../datasets/medium.json ../dataset
 
 Résultats et explications : [`docs/solver.md`](docs/solver.md).
 
+### Optimiser les préférences (recuit simulé)
+
+```bash
+cd backend && uv run python -m planning.optimize ../datasets/medium.json --seconds 5 --csv courbe.csv --svg courbe.svg
+```
+
+Affiche le score avant / après par contrainte et exporte la courbe score / itérations.
+`planning.solve` et l'API l'appliquent aussi (`--optimize` / `optimization_seconds`, 3 s par défaut).
+
 ### Sauvegarde et historique
 
 Dans **Mes tournois**, enregistrez le formulaire ou ouvrez un tournoi existant. Générer un

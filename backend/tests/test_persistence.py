@@ -103,8 +103,9 @@ def test_history_survives_restart_and_keeps_each_tournament_snapshot(tmp_path: P
         assert history[1]["stats"] == old_result["stats"]
         assert history[1]["schedule"] == old_result["schedule"]
         assert history[1]["solver_parameters"] == {
-            "algorithm": "backtracking",
+            "algorithm": "backtracking + recuit simulé",
             "timeout_seconds": 3,
+            "optimization_seconds": 3,
         }
         assert history[1]["score"] == old_result["score"]
         assert history[1]["score"]["total"] == sum(

@@ -92,10 +92,23 @@ class ScheduleRequest(BaseModel):
         le=MAX_TIMEOUT_SECONDS,
         description=f"Temps maximum de recherche (plafonné à {MAX_TIMEOUT_SECONDS:.0f} s).",
     )
+    optimization_seconds: float = Field(
+        default=3.0,
+        ge=0,
+        le=MAX_TIMEOUT_SECONDS,
+        description="Durée maximale du recuit simulé qui améliore ensuite les préférences "
+        "(0 = garder le premier planning trouvé). S'arrête plus tôt si le score ne bouge plus.",
+    )
 
     model_config = {
         "json_schema_extra": {
-            "examples": [{"tournament": EXAMPLE_TOURNAMENT, "timeout_seconds": 10}]
+            "examples": [
+                {
+                    "tournament": EXAMPLE_TOURNAMENT,
+                    "timeout_seconds": 10,
+                    "optimization_seconds": 3,
+                }
+            ]
         }
     }
 
@@ -126,12 +139,46 @@ class SearchStats(BaseModel):
     elapsed_ms: float
 
 
+class CurvePointView(BaseModel):
+    iteration: int
+    elapsed_ms: float
+    temperature: float
+    current: int = Field(description="Score du planning courant du recuit.")
+    best: int = Field(description="Meilleur score rencontré jusque-là.")
+
+
+class MoveStatsView(BaseModel):
+    tried: int = Field(description="Voisins valides proposés.")
+    accepted: int
+
+
+class OptimizationView(BaseModel):
+    """Recuit simulé appliqué au planning du backtracking (#13)."""
+
+    initial_score: int = Field(description="Score du planning trouvé par le backtracking.")
+    final_score: int = Field(description="Score du planning renvoyé (le meilleur rencontré).")
+    iterations: int
+    accepted: int
+    improvements: int = Field(description="Nombre de fois où le meilleur score a baissé.")
+    invalid: int = Field(description="Voisins rejetés car ils violaient une contrainte dure.")
+    elapsed_ms: float
+    stop_reason: str = Field(
+        description="`optimal` (score nul), `time`, `iterations`, `stagnation` ou `cancelled`."
+    )
+    initial_temperature: float
+    moves: dict[str, MoveStatsView] = Field(
+        description="Par voisinage : `move`, `swap`, `slot_swap`."
+    )
+    curve: list[CurvePointView] = Field(description="Score en fonction des itérations.")
+
+
 class JobView(BaseModel):
     job_id: str
     tournament_id: str
     status: JobStatus
     tournament_name: str
     timeout_seconds: float
+    optimization_seconds: float = 0.0
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -149,6 +196,9 @@ class JobView(BaseModel):
         default=None,
         description="Contraintes souples : score pondéré (plus bas = meilleur) et détail des "
         "pénalités. Présent si `solved`.",
+    )
+    optimization: OptimizationView | None = Field(
+        default=None, description="Présent si le recuit simulé a tourné."
     )
     error: str | None = None
 

@@ -193,7 +193,12 @@ def tournament_schedules(tournament_id: str, store: Database) -> list[SavedSched
 )
 def create_schedule(request: ScheduleRequest, jobs: Jobs) -> JobCreated:
     try:
-        job = jobs.submit(request.tournament, request.timeout_seconds, request.tournament_id)
+        job = jobs.submit(
+            request.tournament,
+            request.timeout_seconds,
+            request.tournament_id,
+            optimization_seconds=request.optimization_seconds,
+        )
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "tournoi inconnu") from exc
     return JobCreated(job_id=job.id, tournament_id=job.tournament_id, status=job.status)

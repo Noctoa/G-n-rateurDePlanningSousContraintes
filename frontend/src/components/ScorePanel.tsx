@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { JobView, ScoreReport } from '../api/client.ts'
 import { compareScores, explainComparison } from '../lib/score.ts'
+import { OptimizationSummary } from './OptimizationSummary.tsx'
 
 export interface ComparableSchedule {
   id: string
@@ -71,42 +72,44 @@ function ComparisonTable({ score, other }: { score: ScoreReport; other: Comparab
       >
         {explainComparison(cmp, other.label)}
       </p>
-      <table className="table score-table">
-        <thead>
-          <tr>
-            <th>Préférence</th>
-            <th className="num">Ce planning</th>
-            <th className="num">{other.label}</th>
-            <th className="num">Écart</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cmp.rows.map((r) => (
-            <tr key={r.id} className={r.weight === 0 ? 'disabled' : ''}>
-              <td>{r.name}</td>
-              <td className="num">{r.current}</td>
-              <td className="num">{r.other}</td>
-              <td className={`num ${r.gain > 0 ? 'gain' : r.gain < 0 ? 'loss' : ''}`}>
-                {r.gain === 0 ? '=' : r.gain > 0 ? `−${r.gain}` : `+${-r.gain}`}
-              </td>
+      <div className="table-scroll">
+        <table className="table score-table">
+          <thead>
+            <tr>
+              <th>Préférence</th>
+              <th className="num">Ce planning</th>
+              <th className="num">{other.label}</th>
+              <th className="num">Écart</th>
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th>Total</th>
-            <th className="num">{cmp.current}</th>
-            <th className="num">{cmp.other}</th>
-            <th className="num">
-              {cmp.other === cmp.current
-                ? '='
-                : cmp.other > cmp.current
-                  ? `−${cmp.other - cmp.current}`
-                  : `+${cmp.current - cmp.other}`}
-            </th>
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            {cmp.rows.map((r) => (
+              <tr key={r.id} className={r.weight === 0 ? 'disabled' : ''}>
+                <td>{r.name}</td>
+                <td className="num">{r.current}</td>
+                <td className="num">{r.other}</td>
+                <td className={`num ${r.gain > 0 ? 'gain' : r.gain < 0 ? 'loss' : ''}`}>
+                  {r.gain === 0 ? '=' : r.gain > 0 ? `−${r.gain}` : `+${-r.gain}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th>Total</th>
+              <th className="num">{cmp.current}</th>
+              <th className="num">{cmp.other}</th>
+              <th className="num">
+                {cmp.other === cmp.current
+                  ? '='
+                  : cmp.other > cmp.current
+                    ? `−${cmp.other - cmp.current}`
+                    : `+${cmp.current - cmp.other}`}
+              </th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
       {cmp.reweighted && (
         <p className="muted small">
           Les poids ont changé entre les deux générations : {other.label} est recalculée avec les
@@ -117,7 +120,15 @@ function ComparisonTable({ score, other }: { score: ScoreReport; other: Comparab
   )
 }
 
-export function ScorePanel({ job, others }: { job: JobView; others: ComparableSchedule[] }) {
+export function ScorePanel({
+  job,
+  others,
+  fileBase,
+}: {
+  job: JobView
+  others: ComparableSchedule[]
+  fileBase: string
+}) {
   const [compareId, setCompareId] = useState('')
   const score = job.score
   if (!score) return null
@@ -137,6 +148,9 @@ export function ScorePanel({ job, others }: { job: JobView; others: ComparableSc
           <strong>{score.total.toLocaleString('fr-FR')}</strong>
         </div>
       </div>
+      {job.optimization && (
+        <OptimizationSummary optimization={job.optimization} fileBase={fileBase} />
+      )}
       <Breakdown score={score} />
       {others.length > 0 && (
         <>

@@ -134,6 +134,7 @@ export interface JobView {
   status: JobStatus
   tournament_name: string
   timeout_seconds: number
+  optimization_seconds: number
   created_at: string
   started_at: string | null
   finished_at: string | null
@@ -143,7 +144,31 @@ export interface JobView {
   diagnosis: Diagnosis | null
   violations: Violation[]
   score: ScoreReport | null
+  optimization: OptimizationView | null
   error: string | null
+}
+
+/** Recuit simulé appliqué au premier planning trouvé. */
+export interface OptimizationView {
+  initial_score: number
+  final_score: number
+  iterations: number
+  accepted: number
+  improvements: number
+  invalid: number
+  elapsed_ms: number
+  stop_reason: 'optimal' | 'time' | 'iterations' | 'stagnation' | 'cancelled'
+  initial_temperature: number
+  moves: Record<'move' | 'swap' | 'slot_swap', { tried: number; accepted: number }>
+  curve: CurvePoint[]
+}
+
+export interface CurvePoint {
+  iteration: number
+  elapsed_ms: number
+  temperature: number
+  current: number
+  best: number
 }
 
 /** Contraintes souples : plus le total est bas, meilleur est le planning (0 = parfait). */
@@ -208,7 +233,7 @@ export interface SavedTournament {
 
 export interface SavedSchedule extends JobView {
   tournament: Tournament
-  solver_parameters: { algorithm: string; timeout_seconds: number }
+  solver_parameters: { algorithm: string; timeout_seconds: number; optimization_seconds?: number }
 }
 
 // --- Transport --------------------------------------------------------------------------
@@ -267,12 +292,18 @@ export const api = {
       body: JSON.stringify(tournament),
     }),
 
-  createSchedule: (tournament: Tournament, timeoutSeconds = 10, tournamentId?: string) =>
+  createSchedule: (
+    tournament: Tournament,
+    timeoutSeconds = 10,
+    tournamentId?: string,
+    optimizationSeconds = 3,
+  ) =>
     request<JobCreated>('/schedules', {
       method: 'POST',
       body: JSON.stringify({
         tournament,
         timeout_seconds: timeoutSeconds,
+        optimization_seconds: optimizationSeconds,
         tournament_id: tournamentId,
       }),
     }),

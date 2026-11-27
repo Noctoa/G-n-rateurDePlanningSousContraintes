@@ -18,11 +18,19 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from planning.api.schemas import JobStatus, JobView, SearchStats
+from planning.api.schemas import (
+    CurvePointView,
+    JobStatus,
+    JobView,
+    MoveStatsView,
+    OptimizationView,
+    SearchStats,
+)
 from planning.checker import validate
 from planning.diagnosis import Feasibility
 from planning.domain.fixtures import generate_matches
 from planning.domain.models import Tournament
+from planning.optimizer import AnnealingResult
 from planning.persistence import Store
 from planning.planner import PlanningReport, plan
 from planning.scoring import score
@@ -42,6 +50,7 @@ class Job:
     tournament: Tournament
     tournament_id: str
     timeout_seconds: float
+    optimization_seconds: float = 0.0
     status: JobStatus = JobStatus.PENDING
     created_at: datetime = field(default_factory=_now)
     started_at: datetime | None = None
@@ -62,6 +71,33 @@ def _status_of(report: PlanningReport) -> JobStatus:
     }[report.diagnosis.feasibility]
 
 
+def _optimization_view(o: AnnealingResult) -> OptimizationView:
+    return OptimizationView(
+        initial_score=o.initial_cost,
+        final_score=o.best_cost,
+        iterations=o.iterations,
+        accepted=o.accepted,
+        improvements=o.improvements,
+        invalid=o.invalid,
+        elapsed_ms=round(o.elapsed_seconds * 1000, 3),
+        stop_reason=o.stop_reason.value,
+        initial_temperature=round(o.initial_temperature, 4),
+        moves={
+            k.value: MoveStatsView(tried=v.tried, accepted=v.accepted) for k, v in o.moves.items()
+        },
+        curve=[
+            CurvePointView(
+                iteration=p.iteration,
+                elapsed_ms=round(p.elapsed_seconds * 1000, 3),
+                temperature=round(p.temperature, 4),
+                current=p.current,
+                best=p.best,
+            )
+            for p in o.curve
+        ],
+    )
+
+
 def job_view(job: Job) -> JobView:
     report = job.report
     view = JobView(
@@ -70,6 +106,7 @@ def job_view(job: Job) -> JobView:
         status=job.status,
         tournament_name=job.tournament.name,
         timeout_seconds=job.timeout_seconds,
+        optimization_seconds=job.optimization_seconds,
         created_at=job.created_at,
         started_at=job.started_at,
         finished_at=job.finished_at,
@@ -91,6 +128,8 @@ def job_view(job: Job) -> JobView:
             view.schedule = to_schedule(report.result.assignment)
             view.violations = validate(job.tournament, view.schedule, report.matches)
             view.score = score(job.tournament, view.schedule, report.matches)
+    if report.optimization is not None:
+        view.optimization = _optimization_view(report.optimization)
     return view
 
 
@@ -103,7 +142,11 @@ class JobManager:
         self._max_jobs = max_jobs
 
     def submit(
-        self, tournament: Tournament, timeout_seconds: float, tournament_id: str | None = None
+        self,
+        tournament: Tournament,
+        timeout_seconds: float,
+        tournament_id: str | None = None,
+        optimization_seconds: float = 0.0,
     ) -> Job:
         saved = self._store.save_tournament(tournament, tournament_id)
         job = Job(
@@ -111,6 +154,7 @@ class JobManager:
             tournament=tournament,
             tournament_id=saved.id,
             timeout_seconds=timeout_seconds,
+            optimization_seconds=optimization_seconds,
         )
         with self._lock:
             self._store.add_schedule(job_view(job), tournament)
@@ -169,6 +213,7 @@ class JobManager:
                 timeout_seconds=job.timeout_seconds,
                 conflict_budget_seconds=job.timeout_seconds,
                 should_stop=job.cancel_event.is_set,
+                optimization_seconds=job.optimization_seconds,
             )
         except Exception as exc:  # pragma: no cover - filet de sécurité
             logger.exception("job %s en erreur", job.id)

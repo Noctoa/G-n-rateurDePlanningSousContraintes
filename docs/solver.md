@@ -83,3 +83,72 @@ journées de poule regroupées, puis CSP spécialisé par masques de bits), pour
   un singleton. Il ne coûte qu'un prétraitement (~0,2 s sur `medium`, ~1 s sur `large`).
 - Configuration recommandée pour le moteur générique : `mrv + degree + forward_checking`.
   Le solveur guidé reste plus rapide, car il exploite la structure du tournoi.
+
+# Optimisation : recuit simulé
+
+Le backtracking s'arrête au **premier** planning valide, sans regarder les préférences. Le recuit
+simulé (`backend/src/planning/optimizer/`) part de ce planning et le modifie pas à pas pour
+faire baisser le score souple (S1…S5, cf. `constraints.md`), **sans jamais violer une contrainte
+dure**.
+
+- **Voisinages** : déplacer un match vers une autre case (créneau, terrain) ; échanger deux
+  matchs ; échanger deux créneaux complets (tous leurs matchs, terrain par terrain). Déplacer
+  vers une case occupée revient à échanger avec l'occupant.
+- **Contraintes dures** : un voisin est d'abord filtré par les domaines (H3, H4), puis par
+  `Problem.is_consistent` (H1, H2, H5…H9). Un voisin invalide est rejeté, il n'est pas
+  pénalisé : le planning courant est valide à chaque itération. Un filet de sécurité repasse
+  le planning final au checker indépendant.
+- **Coût incrémental** (`optimizer/cost.py`) : le score est décomposé par match (S1, S3), par
+  terrain (S2) et par équipe (S4, S5). Un mouvement ne recalcule que les équipes touchées,
+  soit environ 50 000 itérations par seconde. Un test vérifie qu'il reste égal à
+  `scoring.score`.
+- **Température** : T₀ est choisie pour qu'une dégradation moyenne soit acceptée une fois sur
+  deux (estimée sur 300 voisins). Le refroidissement est géométrique selon l'avancement :
+  T = T₀ · 10⁻³ ^ (temps écoulé / budget).
+- **Arrêt** : budget de temps (`optimization_seconds`, 3 s par défaut dans l'API), ou
+  stagnation (meilleur score inchangé depuis 50 000 itérations, seulement dans la seconde
+  moitié du budget, quand la température est basse), ou score nul, ou annulation. Annuler
+  pendant l'optimisation garde le meilleur planning trouvé jusque-là. Le meilleur planning
+  rencontré est renvoyé, pas le dernier.
+
+```bash
+cd backend && uv run python -m planning.optimize ../datasets/medium.json --seconds 5 \
+    --csv courbe.csv --svg courbe.svg
+```
+
+## Résultats (budget 5 s)
+
+| Jeu | Score initial | Score final | Baisse | Itérations | Arrêt |
+|---|--:|--:|--:|--:|---|
+| `medium` | 47 | **36** | −23 % | 190 440 en 3,5 s | stagnation |
+| `large` | 102 | **3** | −97 % | 134 528 en 5 s | temps |
+
+Détail par contrainte (points) :
+
+| Contrainte | medium avant | medium après | large avant | large après |
+|---|--:|--:|--:|--:|
+| S1 Créneaux préférés | 39 | 36 | 0 | 0 |
+| S2 Équilibrage des terrains | 0 | 0 | 20 | 2 |
+| S3 Éviter les créneaux tardifs | 8 | 0 | 12 | 0 |
+| S4 Étaler sur les jours | 0 | 0 | 38 | 0 |
+| S5 Éviter les longues attentes | 0 | 0 | 32 | 1 |
+| **Total** | **47** | **36** | **102** | **3** |
+
+**36 est l'optimum sur `medium`**, et on peut le prouver : Rennes et Reims jouent 7 matchs chacune
+et préfèrent 2 créneaux consécutifs (J2 14 h/15 h, J1 13 h/14 h). Avec 60 min de repos
+obligatoire, une équipe ne peut pas jouer sur les deux. Chacune a donc au moins 6 matchs hors
+préférences, soit S1 ≥ 12 et un score ≥ 3 × 12 = 36. Le recuit l'atteint sur toutes les
+graines testées (test `test_medium_reaches_the_proven_optimum`).
+
+Le résultat varie un peu d'une exécution à l'autre, car le refroidissement suit le temps
+écoulé (sur `large` en 3 s : 2 à 8 selon la graine). Pour un résultat reproductible, fixer
+`max_iterations` et `seed` dans `AnnealingOptions`.
+
+![Courbe du recuit sur medium](img/recuit-medium.svg)
+
+![Courbe du recuit sur large](img/recuit-large.svg)
+
+La courbe claire (score courant) remonte souvent au début : à haute température, le recuit
+accepte des plannings moins bons pour sortir des minima locaux. La courbe foncée (meilleur
+score) ne fait que descendre. Dans l'UI, la même courbe est affichée sous le planning et
+s'exporte en CSV.
