@@ -27,7 +27,11 @@ Flux typique côté front :
 3. `GET /api/schedules/{job_id}` toutes les ~300 ms jusqu'à un statut final ;
 4. `DELETE /api/schedules/{job_id}` si l'utilisateur annule.
 
-Identifiants des contraintes (`H1`…`H9`, `S1`…`S5`) : voir `docs/constraints.md`.
+Re-planification : renvoyer `POST /api/schedules` avec le tournoi modifié (`locked_matches`,
+indisponibilités) et `reference_schedule` (le planning précédent). Le résultat déplace le
+moins de matchs possible et détaille les changements dans `changes`.
+
+Identifiants des contraintes (`H1`…`H10`, `S1`…`S6`) : voir `docs/constraints.md`.
 """
 
 

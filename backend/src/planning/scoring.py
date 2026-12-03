@@ -1,4 +1,4 @@
-"""Score d'un planning : contraintes souples S1 à S5 (définitions : docs/constraints.md).
+"""Score d'un planning : contraintes souples S1 à S6 (définitions : docs/constraints.md).
 
     score = Σ poids(Si) × pénalité(Si)        (plus bas = meilleur, 0 = parfait)
 
@@ -21,7 +21,7 @@ from math import ceil, floor
 from pydantic import BaseModel, Field
 
 from planning.constraints.catalog import SoftConstraintId as S
-from planning.domain.fixtures import generate_matches
+from planning.domain.fixtures import generate_matches, locked_matches
 from planning.domain.models import Match, Schedule, Slot, Tournament
 
 NAMES: dict[S, str] = {
@@ -30,9 +30,23 @@ NAMES: dict[S, str] = {
     S.AVOID_LATE_SLOTS: "Éviter les créneaux tardifs",
     S.SPREAD_OVER_DAYS: "Étaler sur les jours",
     S.LONG_WAIT: "Éviter les longues attentes",
+    S.STABILITY: "Changer le moins possible",
 }
 
 LONG_WAIT_THRESHOLD = timedelta(hours=3)
+
+MOVED_SLOT = 2
+"""S6 : pénalité d'un match changé de créneau (les équipes doivent changer d'horaire)."""
+MOVED_FIELD = 1
+"""S6 : pénalité d'un match resté au même créneau mais changé de terrain."""
+
+
+def moved_penalty(before: tuple[str, str], after: tuple[str, str]) -> int:
+    """Pénalité S6 d'un match placé en `after` (créneau, terrain) alors qu'il était en `before`."""
+    if before[0] != after[0]:
+        return MOVED_SLOT
+    return MOVED_FIELD if before[1] != after[1] else 0
+
 
 _DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -66,8 +80,18 @@ class ScoreReport(BaseModel):
 class _Placed:
     """Le planning relu : chaque match placé avec son créneau et son terrain."""
 
-    def __init__(self, tournament: Tournament, schedule: Schedule, matches: list[Match]) -> None:
+    def __init__(
+        self,
+        tournament: Tournament,
+        schedule: Schedule,
+        matches: list[Match],
+        reference: Schedule | None = None,
+    ) -> None:
         self.tournament = tournament
+        self.reference = {
+            a.match_id: (a.slot_id, a.field_id) for a in (reference or Schedule()).assignments
+        }
+        self.locked = set(locked_matches(tournament, matches))
         slots = {s.id: s for s in tournament.slots}
         by_id = {m.id: m for m in matches}
         self.items: list[tuple[Match, Slot, str]] = [
@@ -231,21 +255,57 @@ def _long_wait(p: _Placed) -> _Result:
     return sum(int(d.penalty) for d in details), details
 
 
+def _stability(p: _Placed) -> _Result:
+    """S6 : chaque match déplacé par rapport au planning de référence (s'il y en a un).
+
+    Les matchs verrouillés ne comptent pas : leur place est imposée, pas choisie.
+    """
+    details = []
+    for match, slot, field_id in p.items:
+        before = p.reference.get(match.id)
+        if before is None or match.id in p.locked:
+            continue
+        penalty = moved_penalty(before, (slot.id, field_id))
+        if penalty == 0:
+            continue
+        what = "change de créneau" if penalty == MOVED_SLOT else "change de terrain"
+        details.append(
+            PenaltyDetail(
+                subject=match.id,
+                penalty=penalty,
+                message=f"{p.label(match)} {what} : {before[0]} sur {before[1]} → "
+                f"{slot.id} sur {field_id}.",
+                matches=[match.id],
+            )
+        )
+    return sum(int(d.penalty) for d in details), details
+
+
 _RULES: dict[S, Callable[[_Placed], _Result]] = {
     S.PREFERRED_SLOTS: _preferred_slots,
     S.FIELD_BALANCE: _field_balance,
     S.AVOID_LATE_SLOTS: _avoid_late_slots,
     S.SPREAD_OVER_DAYS: _spread_over_days,
     S.LONG_WAIT: _long_wait,
+    S.STABILITY: _stability,
 }
 
 
 def score(
-    tournament: Tournament, schedule: Schedule, matches: list[Match] | None = None
+    tournament: Tournament,
+    schedule: Schedule,
+    matches: list[Match] | None = None,
+    reference: Schedule | None = None,
 ) -> ScoreReport:
-    """Score pondéré du planning, avec les poids du tournoi (`effective_weights`)."""
+    """Score pondéré du planning, avec les poids du tournoi (`effective_weights`).
+
+    `reference` : planning précédent, pour S6 (sans référence, S6 vaut 0).
+    """
     placed = _Placed(
-        tournament, schedule, generate_matches(tournament) if matches is None else matches
+        tournament,
+        schedule,
+        generate_matches(tournament) if matches is None else matches,
+        reference,
     )
     weights = tournament.effective_weights
     constraints = []

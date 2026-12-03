@@ -6,6 +6,7 @@ from planning.constraints.catalog import HardConstraintId as H
 from planning.constraints.hard import (
     FieldCapacity,
     IncompatibleTeams,
+    LockedPlacement,
     MaxMatchesPerDay,
     MinRest,
     SlotQuotaMax,
@@ -13,14 +14,14 @@ from planning.constraints.hard import (
     SlotsUnavailable,
     TeamOneMatchPerSlot,
 )
-from planning.domain.fixtures import generate_matches
+from planning.domain.fixtures import generate_matches, locked_matches
 from planning.domain.models import Assignment, Match, Schedule, Tournament
 from planning.solver.backtracking import SolveResult, solve
 from planning.solver.csp import Constraint, Problem, Value, Variable
 
 
 def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
-    """Variables = matchs, domaine = tous les (créneau, terrain), contraintes = H1…H9."""
+    """Variables = matchs, domaine = tous les (créneau, terrain), contraintes = H1…H10."""
     slots = {s.id: s for s in tournament.slots}
     chronological = sorted(tournament.slots, key=lambda s: s.starts_at)
     all_values: list[Value] = [(s.id, f.id) for s in chronological for f in tournament.fields]
@@ -93,6 +94,16 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
                     variables, slot.id, slot.min_matches, f"{slot.id} : {slot.min_matches} min"
                 )
             )
+
+    by_id = {m.id: m for m in matches}
+    for match_id, lock in locked_matches(tournament, matches).items():
+        m = by_id[match_id]
+        where = lock.slot_id + (f" / {lock.field_id}" if lock.field_id else "")
+        constraints.append(
+            LockedPlacement(
+                match_id, lock.slot_id, lock.field_id, f"{m.home}–{m.away} verrouillé sur {where}"
+            )
+        )
 
     return Problem(
         variables=variables,

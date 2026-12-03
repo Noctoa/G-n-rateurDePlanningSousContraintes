@@ -3,6 +3,7 @@ import {
   api,
   FINAL_STATUSES,
   type JobView,
+  type Schedule,
   type Tournament,
   type ValidationReport,
   type SavedTournament,
@@ -10,7 +11,11 @@ import {
 } from './api/client.ts'
 import { AvailabilityGrid } from './components/AvailabilityGrid.tsx'
 import { FieldsEditor } from './components/FieldsEditor.tsx'
-import { HardRulesEditor, SoftWeightsEditor } from './components/RulesEditor.tsx'
+import {
+  HardRulesEditor,
+  LockedMatchesEditor,
+  SoftWeightsEditor,
+} from './components/RulesEditor.tsx'
 import { Section } from './components/Section.tsx'
 import { ScheduleView } from './components/ScheduleView.tsx'
 import { SlotsEditor } from './components/SlotsEditor.tsx'
@@ -286,7 +291,8 @@ function App() {
     }
   }
 
-  async function generate(timeoutSeconds = timeout) {
+  /** `reference` : re-planification, en partant de ce planning (déplacer le moins possible). */
+  async function generate(timeoutSeconds = timeout, reference?: Schedule) {
     navigate('schedule')
     polling.current?.abort()
     const controller = new AbortController()
@@ -302,6 +308,7 @@ function App() {
         timeoutSeconds,
         selectedId ?? undefined,
         optimization,
+        reference,
       )
       setSelection({ id: created.tournament_id, snapshot: JSON.stringify(snapshot) })
       setLibraryVersion((value) => value + 1)
@@ -576,6 +583,18 @@ function App() {
                 <AvailabilityGrid tournament={tournament} onChange={setTournament} />
               </Section>
               <Section
+                title="Matchs verrouillés"
+                hint={
+                  tournament.locked_matches?.length
+                    ? `${tournament.locked_matches.length}`
+                    : undefined
+                }
+                description="Matchs déjà annoncés : ils gardent leur place quand on régénère."
+                defaultOpen={Boolean(tournament.locked_matches?.length)}
+              >
+                <LockedMatchesEditor tournament={tournament} onChange={setTournament} />
+              </Section>
+              <Section
                 title="Préférences avancées"
                 description="L’importance des horaires préférés et de l’équilibre du planning."
                 defaultOpen={false}
@@ -709,6 +728,16 @@ function App() {
                   key={job.job_id}
                   job={job}
                   tournament={jobTournament}
+                  replan={
+                    job.schedule
+                      ? {
+                          draft: tournament,
+                          onDraftChange: setTournament,
+                          onReplan: () => void generate(timeout, job.schedule ?? undefined),
+                          disabled: busy || !canSave,
+                        }
+                      : undefined
+                  }
                   others={history.flatMap((item, index) =>
                     item.score && item.job_id !== job.job_id && sameMatches(item, job)
                       ? [

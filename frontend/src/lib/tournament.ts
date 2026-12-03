@@ -48,6 +48,12 @@ export const SOFT_CONSTRAINTS: {
     help: 'Pénalité par heure d’attente au-delà de 3 h entre deux matchs le même jour.',
     default: 1,
   },
+  {
+    id: 'S6',
+    label: 'Changer le moins possible',
+    help: 'En re-planification : 2 par match changé d’horaire, 1 par match changé seulement de terrain.',
+    default: 5,
+  },
 ]
 
 // --- Tournoi vide ------------------------------------------------------------------------
@@ -82,6 +88,7 @@ export function normalize(input: Tournament): Tournament {
     ...rest,
     format: rest.format ?? 'round_robin',
     incompatibilities: rest.incompatibilities ?? [],
+    locked_matches: rest.locked_matches ?? [],
     rules: {
       min_rest_minutes: rest.rules?.min_rest_minutes ?? 0,
       max_matches_per_team_per_day: rest.rules?.max_matches_per_team_per_day ?? null,

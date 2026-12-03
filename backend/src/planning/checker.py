@@ -16,7 +16,7 @@ from itertools import pairwise
 from pydantic import BaseModel, ConfigDict
 
 from planning.constraints.catalog import HardConstraintId as H
-from planning.domain.fixtures import generate_matches
+from planning.domain.fixtures import generate_matches, locked_matches
 from planning.domain.models import Match, Schedule, Slot, Tournament
 
 _DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
@@ -143,6 +143,23 @@ def validate(
                     f"{slot.id}, mais accueille {_match_label(by_id[m])}",
                     matches=[m],
                     slots=[slot.id],
+                )
+            )
+
+    # --- H10 : matchs verrouillés.
+    for m, lock in locked_matches(tournament, expected).items():
+        if m not in placed:
+            continue
+        slot, field_id = placed[m]
+        if slot.id != lock.slot_id or lock.field_id not in (None, field_id):
+            where = lock.slot_id + (f" sur le terrain {lock.field_id}" if lock.field_id else "")
+            out.append(
+                Violation(
+                    constraint=H.LOCKED_MATCH,
+                    message=f"{_match_label(by_id[m])} est verrouillé au créneau {where}, "
+                    f"mais placé au créneau {slot.id} sur le terrain {field_id}",
+                    matches=[m],
+                    slots=[slot.id, lock.slot_id],
                 )
             )
 

@@ -132,6 +132,13 @@ CASES = [
         invalid={("A", "B"): ("S1", "F1"), ("C", "D"): ("S2", "F1")},
         expected_in_message="1 match(s) au créneau S1, minimum 2",
     ),
+    Case(
+        H.LOCKED_MATCH,
+        _tournament(locked_matches=[{"teams": ["B", "A"], "slot_id": "S2", "field_id": "F2"}]),
+        valid={("A", "B"): ("S2", "F2")},
+        invalid={("A", "B"): ("S2", "F1")},
+        expected_in_message="est verrouillé au créneau S2 sur le terrain F2",
+    ),
 ]
 
 
@@ -221,6 +228,7 @@ def test_hand_built_schedule_with_many_violations_reports_them_all() -> None:
         rules={"min_rest_minutes": 60, "max_matches_per_team_per_day": 2},
         incompatibilities=[{"teams": ["B", "C"]}],
         slot_S1={"max_matches": 1},
+        locked_matches=[{"teams": ["B", "C"], "slot_id": "S4", "field_id": "F2"}],
     )
     placement: Placement = {
         ("A", "B"): ("S1", "F1"),  # H3 (A indispo S1)
@@ -228,7 +236,7 @@ def test_hand_built_schedule_with_many_violations_reports_them_all() -> None:
         ("A", "C"): ("S2", "F2"),  # H4 (F2 indispo S2), H5 (A et C sans repos)
         ("A", "D"): ("S3", "F1"),  # H5, H6 (A joue 3 fois le samedi)
         ("B", "D"): ("S3", "F2"),  # H2 (D joue deux fois à S3)
-        ("B", "C"): ("S4", "F1"),
+        ("B", "C"): ("S4", "F1"),  # H10 (B–C verrouillé à S4 sur F2)
     }
     matches, schedule = _schedule(t, placement)
     found = {v.constraint for v in validate(t, schedule, matches)}

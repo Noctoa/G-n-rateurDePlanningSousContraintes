@@ -29,10 +29,11 @@ from planning.api.schemas import (
 from planning.checker import validate
 from planning.diagnosis import Feasibility
 from planning.domain.fixtures import generate_matches
-from planning.domain.models import Tournament
+from planning.domain.models import Schedule, Tournament
 from planning.optimizer import AnnealingResult
 from planning.persistence import Store
 from planning.planner import PlanningReport, plan
+from planning.replan import diff_schedules
 from planning.scoring import score
 from planning.solver.backtracking import SolveStatus
 from planning.solver.tournament import to_schedule
@@ -51,6 +52,7 @@ class Job:
     tournament_id: str
     timeout_seconds: float
     optimization_seconds: float = 0.0
+    reference: Schedule | None = None
     status: JobStatus = JobStatus.PENDING
     created_at: datetime = field(default_factory=_now)
     started_at: datetime | None = None
@@ -112,6 +114,7 @@ def job_view(job: Job) -> JobView:
         finished_at=job.finished_at,
         matches=report.matches if report else generate_matches(job.tournament),
         error=job.error,
+        reference_schedule=job.reference,
     )
     if report is None:
         return view
@@ -127,7 +130,9 @@ def job_view(job: Job) -> JobView:
         if report.result.assignment is not None:
             view.schedule = to_schedule(report.result.assignment)
             view.violations = validate(job.tournament, view.schedule, report.matches)
-            view.score = score(job.tournament, view.schedule, report.matches)
+            view.score = score(job.tournament, view.schedule, report.matches, job.reference)
+            if job.reference is not None:
+                view.changes = diff_schedules(job.reference, view.schedule, report.matches)
     if report.optimization is not None:
         view.optimization = _optimization_view(report.optimization)
     return view
@@ -147,6 +152,7 @@ class JobManager:
         timeout_seconds: float,
         tournament_id: str | None = None,
         optimization_seconds: float = 0.0,
+        reference: Schedule | None = None,
     ) -> Job:
         saved = self._store.save_tournament(tournament, tournament_id)
         job = Job(
@@ -155,6 +161,7 @@ class JobManager:
             tournament_id=saved.id,
             timeout_seconds=timeout_seconds,
             optimization_seconds=optimization_seconds,
+            reference=reference,
         )
         with self._lock:
             self._store.add_schedule(job_view(job), tournament)
@@ -214,6 +221,7 @@ class JobManager:
                 conflict_budget_seconds=job.timeout_seconds,
                 should_stop=job.cancel_event.is_set,
                 optimization_seconds=job.optimization_seconds,
+                reference=job.reference,
             )
         except Exception as exc:  # pragma: no cover - filet de sécurité
             logger.exception("job %s en erreur", job.id)

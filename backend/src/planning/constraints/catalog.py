@@ -19,6 +19,7 @@ class HardConstraintId(StrEnum):
     INCOMPATIBLE_TEAMS = "H7"
     SLOT_QUOTA_MAX = "H8"
     SLOT_QUOTA_MIN = "H9"
+    LOCKED_MATCH = "H10"
 
 
 class SoftConstraintId(StrEnum):
@@ -29,6 +30,7 @@ class SoftConstraintId(StrEnum):
     AVOID_LATE_SLOTS = "S3"
     SPREAD_OVER_DAYS = "S4"
     LONG_WAIT = "S5"
+    STABILITY = "S6"
 
 
 DEFAULT_WEIGHTS: dict[SoftConstraintId, int] = {
@@ -37,4 +39,5 @@ DEFAULT_WEIGHTS: dict[SoftConstraintId, int] = {
     SoftConstraintId.AVOID_LATE_SLOTS: 2,
     SoftConstraintId.SPREAD_OVER_DAYS: 2,
     SoftConstraintId.LONG_WAIT: 1,
+    SoftConstraintId.STABILITY: 5,
 }

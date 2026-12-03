@@ -39,6 +39,57 @@
       "title": "Incompatibility",
       "type": "object"
     },
+    "LockedMatch": {
+      "additionalProperties": false,
+      "description": "Un match fixé à l'avance (contrainte dure H10), par exemple déjà annoncé au public.\n\nLe match est désigné par ses deux équipes (dans n'importe quel ordre) et, en aller-retour,\npar la manche : cette désignation reste valable si les identifiants `M001`… changent.",
+      "properties": {
+        "teams": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Teams",
+          "type": "array"
+        },
+        "leg": {
+          "default": 1,
+          "description": "1 = aller, 2 = retour.",
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Leg",
+          "type": "integer"
+        },
+        "slot_id": {
+          "title": "Slot Id",
+          "type": "string"
+        },
+        "field_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Terrain imposé ; absent = n'importe quel terrain du créneau.",
+          "title": "Field Id"
+        }
+      },
+      "required": [
+        "teams",
+        "slot_id"
+      ],
+      "title": "LockedMatch",
+      "type": "object"
+    },
     "Rules": {
       "additionalProperties": false,
       "description": "Paramètres des contraintes dures globales.",
@@ -131,7 +182,8 @@
         "S2",
         "S3",
         "S4",
-        "S5"
+        "S5",
+        "S6"
       ],
       "title": "SoftConstraintId",
       "type": "string"
@@ -303,6 +355,14 @@
     },
     "rules": {
       "$ref": "#/$defs/Rules"
+    },
+    "locked_matches": {
+      "description": "Matchs fixés à un créneau (et éventuellement un terrain) : contrainte dure H10, utilisée pour re-planifier sans toucher à ce qui est déjà annoncé.",
+      "items": {
+        "$ref": "#/$defs/LockedMatch"
+      },
+      "title": "Locked Matches",
+      "type": "array"
     },
     "weights": {
       "additionalProperties": {

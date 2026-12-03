@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from planning.domain.models import Match, Tournament, TournamentFormat
+from planning.domain.models import LockedMatch, Match, Tournament, TournamentFormat
 
 _BYE = None
 
@@ -119,3 +119,13 @@ def generate_matches(tournament: Tournament) -> list[Match]:
                         )
                     )
     return matches
+
+
+def locked_matches(tournament: Tournament, matches: list[Match]) -> dict[str, LockedMatch]:
+    """Verrous du tournoi, indexés par identifiant de match (`M001`…).
+
+    Un verrou qui ne désigne aucun match de la liste (sous-ensemble de matchs, par exemple)
+    est simplement ignoré : il n'y a rien à fixer.
+    """
+    by_key = {(frozenset(m.teams), m.leg): m.id for m in matches}
+    return {by_key[lock.key]: lock for lock in tournament.locked_matches if lock.key in by_key}

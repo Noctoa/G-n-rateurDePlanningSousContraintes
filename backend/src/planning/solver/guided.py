@@ -46,6 +46,7 @@ class _Search:
         stats: SolveStats,
         deadline: float | None,
         should_stop: StopCallback | None,
+        preferred: dict[str, Value] | None = None,
     ) -> None:
         self.tournament = tournament
         self.matches = matches
@@ -92,6 +93,13 @@ class _Search:
             i: sum(1 << value_index[value] for value in domains[match.id])
             for i, match in enumerate(matches)
         }
+        # Re-planification : la place de chaque match dans le planning précédent, essayée en
+        # premier. Les matchs non touchés par le changement retrouvent ainsi leur place.
+        self.preferred = {
+            i: value_index[preferred[m.id]]
+            for i, m in enumerate(matches)
+            if preferred and m.id in preferred and preferred[m.id] in value_index
+        }
         self.assignment: dict[int, int] = {}
         self.named_assignment: dict[str, Value] = {}
         self.team_day: Counter[tuple[str, int]] = Counter()
@@ -105,33 +113,58 @@ class _Search:
 
     def frame(self, domains: dict[int, int]) -> _Frame:
         self.check_stop()
-        # MRV ; les liens d'équipe/incompatibilité départagent les tailles égales.
+
+        # MRV ; les liens d'équipe/incompatibilité départagent les tailles égales. En
+        # re-planification, d'abord les matchs qui peuvent encore garder leur ancienne place :
+        # les matchs délogés passent en dernier, dans les cases restées libres.
+        def displaced(v: int) -> bool:
+            old = self.preferred.get(v)
+            return old is not None and not domains[v] >> old & 1
+
         var = min(
             domains,
             key=lambda v: (
+                displaced(v),
                 domains[v].bit_count(),
                 -sum(self.shared[v][other] or self.incompatible[v][other] for other in domains),
                 v,
             ),
         )
 
-        def impact(index: int) -> int:
+        def removed(index: int, other: int) -> int:
+            """Valeurs de `other` qu'interdirait le placement de `var` en `index`."""
             slot = index // self.width
+            return (
+                (1 << index)
+                | (self.rest_masks[slot] if self.shared[var][other] else 0)
+                | (self.slot_masks[slot] if self.incompatible[var][other] else 0)
+            )
+
+        def impact(index: int) -> int:
             return sum(
-                (
-                    mask
-                    & (
-                        (1 << index)
-                        | (self.rest_masks[slot] if self.shared[var][other] else 0)
-                        | (self.slot_masks[slot] if self.incompatible[var][other] else 0)
-                    )
-                ).bit_count()
+                (mask & removed(index, other)).bit_count()
                 for other, mask in domains.items()
                 if other != var
             )
 
-        # LCV : essayer d'abord les valeurs retirant le moins de choix aux autres matchs.
-        values = sorted(_bits(domains[var]), key=impact)
+        def evicted(index: int) -> int:
+            """Re-planification : matchs encore à placer que cette valeur chasserait de leur
+            ancienne place. Éviter ces cascades garde le nouveau planning proche de l'ancien."""
+            return sum(
+                1
+                for other, mask in domains.items()
+                if other != var
+                and other in self.preferred
+                and mask & removed(index, other) & (1 << self.preferred[other])
+            )
+
+        # LCV : essayer d'abord les valeurs retirant le moins de choix aux autres matchs
+        # (après l'ancienne place du match, en re-planification).
+        if self.preferred:
+            old = self.preferred.get(var)
+            values = sorted(_bits(domains[var]), key=lambda i: (i != old, evicted(i), impact(i)))
+        else:
+            values = sorted(_bits(domains[var]), key=impact)
         return _Frame(var, iter(values), domains)
 
     def place(self, var: int, index: int) -> None:
@@ -258,7 +291,9 @@ def solve_guided(
     matches: list[Match],
     timeout_seconds: float | None = 10.0,
     should_stop: StopCallback | None = None,
+    preferred: dict[str, Value] | None = None,
 ) -> SolveResult:
+    """`preferred` : place à essayer en premier pour chaque match (planning précédent)."""
     started = perf_counter()
     stats = SolveStats()
     deadline = None if timeout_seconds is None else started + timeout_seconds
@@ -268,12 +303,14 @@ def solve_guided(
             raise _StoppedError(SolveStatus.CANCELLED)
         if deadline is not None and perf_counter() >= deadline:
             raise _StoppedError(SolveStatus.TIMEOUT)
-        seed_budget = 0.1 if timeout_seconds is None else min(0.1, timeout_seconds * 0.2)
-        seeded = seed_rounds(tournament, matches, seed_budget, should_stop)
-        if seeded is not None:
-            seeded.stats.elapsed_seconds = perf_counter() - started
-            return seeded
-        search = _Search(tournament, matches, stats, deadline, should_stop)
+        # L'amorçage par journées ignore le planning précédent : inutile en re-planification.
+        if not preferred:
+            seed_budget = 0.1 if timeout_seconds is None else min(0.1, timeout_seconds * 0.2)
+            seeded = seed_rounds(tournament, matches, seed_budget, should_stop)
+            if seeded is not None:
+                seeded.stats.elapsed_seconds = perf_counter() - started
+                return seeded
+        search = _Search(tournament, matches, stats, deadline, should_stop, preferred)
         status = search.run()
     except _StoppedError as stopped:
         status = stopped.status

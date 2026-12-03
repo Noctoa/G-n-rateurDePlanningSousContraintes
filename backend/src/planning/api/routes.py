@@ -198,6 +198,7 @@ def create_schedule(request: ScheduleRequest, jobs: Jobs) -> JobCreated:
             request.timeout_seconds,
             request.tournament_id,
             optimization_seconds=request.optimization_seconds,
+            reference=request.reference_schedule,
         )
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "tournoi inconnu") from exc
@@ -217,7 +218,7 @@ def score_schedule(request: ScoreRequest) -> ScoreResponse:
     matches = generate_matches(request.tournament)
     return ScoreResponse(
         violations=validate(request.tournament, request.schedule, matches),
-        score=score(request.tournament, request.schedule, matches),
+        score=score(request.tournament, request.schedule, matches, request.reference_schedule),
     )
 
 

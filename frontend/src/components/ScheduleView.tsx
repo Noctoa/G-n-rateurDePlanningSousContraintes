@@ -1,6 +1,6 @@
 // Visualisation du planning généré : grille créneaux × terrains, vue par équipe, exports.
 import { useState } from 'react'
-import type { JobView, Tournament } from '../api/client.ts'
+import type { JobView, MatchChange, Tournament } from '../api/client.ts'
 import { download, slug } from '../lib/download.ts'
 import { formatDay } from '../lib/format.ts'
 import {
@@ -12,6 +12,15 @@ import {
   toIcs,
   type PlacedMatch,
 } from '../lib/schedule.ts'
+import {
+  changesByMatch,
+  findLock,
+  hasPendingChanges,
+  isFieldClosed,
+  pendingChanges,
+  toggleFieldClosed,
+  toggleLock,
+} from '../lib/replan.ts'
 import { findSlot, slotGrid } from '../lib/tournament.ts'
 import { ScorePanel, type ComparableSchedule } from './ScorePanel.tsx'
 import { ConflictCard } from './ValidationPanel.tsx'
@@ -84,16 +93,36 @@ function NoSchedule({ job }: { job: JobView }) {
   )
 }
 
+/** Re-planification depuis la grille : le brouillon du tournoi et de quoi le modifier. */
+export interface ReplanControls {
+  draft: Tournament
+  onDraftChange: (t: Tournament) => void
+  onReplan: () => void
+  disabled: boolean
+}
+
 function MatchCard({
   placed,
   pool,
   selected,
   onSelect,
+  locked = false,
+  closing = false,
+  change,
+  before,
+  replan,
 }: {
   placed: PlacedMatch
   pool: number | undefined
   selected: string
   onSelect: (teamId: string) => void
+  locked?: boolean
+  /** Le terrain vient d'être fermé à ce créneau : ce match devra bouger. */
+  closing?: boolean
+  change?: MatchChange
+  /** Ancienne place, lisible (« Sam. 10:00 · Terrain 1 »). */
+  before?: string
+  replan?: ReplanControls
 }) {
   const { match } = placed
   const focus = selected !== '' && involves(placed, selected)
@@ -107,11 +136,55 @@ function MatchCard({
       {name}
     </button>
   )
+  const classes = [
+    'match-card',
+    focus && 'focus',
+    dim && 'dim',
+    locked && 'locked',
+    closing && 'closing',
+    change && 'moved',
+  ]
   return (
     <div
-      className={`match-card${focus ? ' focus' : ''}${dim ? ' dim' : ''}`}
+      className={classes.filter(Boolean).join(' ')}
       data-pool={pool === undefined ? undefined : pool % POOL_COLORS}
     >
+      {replan && (
+        <span className="card-actions">
+          <button
+            className={`card-action${locked ? ' active' : ''}`}
+            aria-pressed={locked}
+            title={
+              locked
+                ? 'Déverrouiller : ce match pourra être déplacé à la prochaine génération'
+                : 'Verrouiller ce match ici : il ne bougera pas à la prochaine génération'
+            }
+            onClick={() =>
+              replan.onDraftChange(toggleLock(replan.draft, match, placed.slot.id, placed.fieldId))
+            }
+          >
+            {locked ? '🔒' : '🔓'}
+            <span className="visually-hidden">{locked ? 'Déverrouiller' : 'Verrouiller'}</span>
+          </button>
+          <button
+            className={`card-action${closing ? ' active danger' : ''}`}
+            aria-pressed={closing}
+            title={
+              closing
+                ? 'Rouvrir ce terrain à ce créneau'
+                : 'Fermer ce terrain à ce créneau (panne, intempérie…) : le match sera déplacé'
+            }
+            onClick={() =>
+              replan.onDraftChange(toggleFieldClosed(replan.draft, placed.fieldId, placed.slot.id))
+            }
+          >
+            ✕
+            <span className="visually-hidden">
+              {closing ? 'Rouvrir le terrain' : 'Fermer le terrain'}
+            </span>
+          </button>
+        </span>
+      )}
       {team(match.home, placed.homeName)}
       <span className="card-vs">contre</span>
       {team(match.away, placed.awayName)}
@@ -119,7 +192,109 @@ function MatchCard({
         {match.pool && `Poule ${match.pool} · `} Journée {match.round}
         {match.leg > 1 && ' retour'}
       </span>
+      {closing && <span className="card-flag danger">Terrain fermé : sera déplacé</span>}
+      {!closing && change && (
+        <span className="card-flag" title={before ? `Avant : ${before}` : undefined}>
+          {change.kind === 'added'
+            ? 'Nouveau match'
+            : change.kind === 'field'
+              ? 'Terrain changé'
+              : 'Déplacé'}
+          {before && ` · avant ${before}`}
+        </span>
+      )}
     </div>
+  )
+}
+
+/** Bandeau de re-planification : mode d'emploi, changements en attente, bouton. */
+function ReplanBar({ base, replan }: { base: Tournament; replan: ReplanControls }) {
+  const pending = pendingChanges(base, replan.draft)
+  const parts = [
+    pending.locksAdded &&
+      `${pending.locksAdded} match${pending.locksAdded > 1 ? 's' : ''} verrouillé${pending.locksAdded > 1 ? 's' : ''}`,
+    pending.locksRemoved &&
+      `${pending.locksRemoved} déverrouillé${pending.locksRemoved > 1 ? 's' : ''}`,
+    pending.closed.length > 0 &&
+      `${pending.closed.length} case${pending.closed.length > 1 ? 's' : ''} de terrain fermée${pending.closed.length > 1 ? 's' : ''}`,
+    pending.reopened.length > 0 &&
+      `${pending.reopened.length} rouverte${pending.reopened.length > 1 ? 's' : ''}`,
+    pending.otherEdits && 'autres modifications du tournoi',
+  ].filter(Boolean)
+  const ready = hasPendingChanges(pending)
+  return (
+    <section className="replan-bar" aria-label="Re-planifier">
+      <div>
+        <h3>Un imprévu ? Re-planifiez sans tout chambouler</h3>
+        <p className="muted small">
+          🔒 verrouille un match à sa place, ✕ ferme un terrain sur un créneau. Les indisponibilités
+          d’équipe se modifient dans « Contraintes ». La nouvelle génération part de ce planning et
+          déplace le moins de matchs possible.
+        </p>
+        {ready && <p className="small">Changements en attente : {parts.join(', ')}.</p>}
+      </div>
+      <button
+        className={ready ? 'primary' : undefined}
+        disabled={replan.disabled}
+        onClick={replan.onReplan}
+      >
+        Régénérer à partir de ce planning
+      </button>
+    </section>
+  )
+}
+
+/** Diff avec le planning précédent (re-planification). */
+function ChangesSummary({
+  job,
+  rows,
+  describe,
+}: {
+  job: JobView
+  rows: PlacedMatch[]
+  describe: (slotId: string, fieldId: string) => string
+}) {
+  const changes = job.changes
+  if (!changes) return null
+  const byId = new Map(rows.map((p) => [p.match.id, p]))
+  const moved = changes.moved.length
+  const stability = job.score?.constraints.find((c) => c.id === 'S6')
+  return (
+    <section className="changes" aria-label="Changements par rapport au planning précédent">
+      <h3>
+        {moved === 0
+          ? 'Aucun match déplacé'
+          : `${moved} match${moved > 1 ? 's' : ''} déplacé${moved > 1 ? 's' : ''}`}{' '}
+        <span className="muted small">
+          · {changes.unchanged} inchangé{changes.unchanged > 1 ? 's' : ''} par rapport au planning
+          précédent
+        </span>
+      </h3>
+      {moved > 0 && (
+        <ul>
+          {changes.moved.map((c) => {
+            const p = byId.get(c.match_id)
+            return (
+              <li key={c.match_id}>
+                <b>{p ? `${p.homeName} – ${p.awayName}` : c.match_id}</b> :{' '}
+                {c.before ? describe(c.before.slot_id, c.before.field_id) : 'nouveau match'} →{' '}
+                {describe(c.after.slot_id, c.after.field_id)}
+                {c.kind === 'field' && <span className="muted small"> (même horaire)</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {stability !== undefined && stability.cost > 0 && (
+        <p className="muted small">
+          Le score inclut {stability.cost} points de « {stability.name} » (S6) pour ces
+          déplacements. Son poids se règle dans « Contraintes ».
+        </p>
+      )}
+      {changes.removed.length > 0 && (
+        <p className="muted small">Matchs supprimés : {changes.removed.join(', ')}</p>
+      )}
+    </section>
   )
 }
 
@@ -177,11 +352,14 @@ export function ScheduleView({
   job,
   tournament,
   others = [],
+  replan,
 }: {
   job: JobView
   tournament: Tournament
   /** Autres plannings du même tournoi, pour comparer les scores. */
   others?: ComparableSchedule[]
+  /** Absent : grille en lecture seule (pas de verrouillage ni de fermeture de terrain). */
+  replan?: ReplanControls
 }) {
   const [selected, setSelected] = useState('')
   if (!job.schedule) return <NoSchedule job={job} />
@@ -196,6 +374,14 @@ export function ScheduleView({
   const current = team ? selected : ''
   const exported = current ? rows.filter((p) => involves(p, current)) : rows
   const fileBase = slug(team ? `${tournament.name} ${team.name}` : tournament.name)
+  // Verrous et fermetures : ceux du brouillon en cours d'édition, sinon ceux du planning.
+  const live = replan?.draft ?? tournament
+  const changes = changesByMatch(job.changes?.moved)
+  const describe = (slotId: string, fieldId: string) => {
+    const s = tournament.slots.find((x) => x.id === slotId)
+    const f = tournament.fields.find((x) => x.id === fieldId)
+    return `${s ? `${formatDay(s.day).split(' ')[0].slice(0, 3)}. ${s.start.slice(0, 5)}` : slotId} · ${f?.name ?? fieldId}`
+  }
 
   const byPool = new Map<string, typeof tournament.teams>()
   for (const x of tournament.teams) {
@@ -282,6 +468,9 @@ export function ScheduleView({
 
       {team && <TeamProgramme rows={rows} teamId={team.id} name={team.name} />}
 
+      <ChangesSummary job={job} rows={rows} describe={describe} />
+      {replan && <ReplanBar base={tournament} replan={replan} />}
+
       <ScorePanel job={job} others={others} fileBase={slug(tournament.name)} />
 
       <p className="mobile-grid-hint muted small">
@@ -311,6 +500,7 @@ export function ScheduleView({
                       {tournament.fields.map((f) => {
                         const placed = byCell.get(`${slot.id}|${f.id}`)
                         if (placed) {
+                          const change = changes.get(placed.match.id)
                           return (
                             <td key={f.id}>
                               <MatchCard
@@ -318,14 +508,40 @@ export function ScheduleView({
                                 pool={placed.match.pool ? pools.get(placed.match.pool) : undefined}
                                 selected={current}
                                 onSelect={setSelected}
+                                locked={findLock(live, placed.match) !== undefined}
+                                closing={isFieldClosed(live, f.id, slot.id)}
+                                change={change}
+                                before={
+                                  change?.before
+                                    ? describe(change.before.slot_id, change.before.field_id)
+                                    : undefined
+                                }
+                                replan={replan}
                               />
                             </td>
                           )
                         }
-                        const closed = f.unavailable_slots?.includes(slot.id)
+                        const closed = isFieldClosed(live, f.id, slot.id)
                         return (
                           <td key={f.id} className={closed ? 'closed' : 'free'}>
                             {closed ? 'terrain fermé' : ''}
+                            {replan && (
+                              <button
+                                className="cell-action"
+                                title={
+                                  closed
+                                    ? 'Rouvrir ce terrain à ce créneau'
+                                    : 'Fermer ce terrain à ce créneau'
+                                }
+                                onClick={() =>
+                                  replan.onDraftChange(
+                                    toggleFieldClosed(replan.draft, f.id, slot.id),
+                                  )
+                                }
+                              >
+                                {closed ? 'Rouvrir' : 'Fermer'}
+                              </button>
+                            )}
                           </td>
                         )
                       })}

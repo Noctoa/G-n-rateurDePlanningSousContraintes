@@ -18,6 +18,7 @@ from planning.constraints.catalog import HardConstraintId as H
 from planning.domain.models import (
     Assignment,
     Incompatibility,
+    LockedMatch,
     Match,
     Rules,
     Schedule,
@@ -42,7 +43,8 @@ def _few(draw: st.DrawFn, items: list[str]) -> list[str]:
 
 @st.composite
 def tiny_tournaments(draw: st.DrawFn, tight: bool = False) -> Tournament:
-    """Petits tournois (≤ 6 matchs, ≤ 10 places) couvrant toutes les contraintes dures.
+    """Petits tournois (≤ 6 matchs, ≤ 10 places) couvrant toutes les contraintes dures, H10
+    (match verrouillé) compris.
 
     `tight=True` : juste assez de créneaux et des règles plus strictes. La plupart passent
     la pré-vérification, mais beaucoup restent insolubles : c'est la recherche qui doit le
@@ -113,6 +115,17 @@ def tiny_tournaments(draw: st.DrawFn, tight: bool = False) -> Tournament:
     ]
     pairs = [(a, b) for i, a in enumerate(team_ids) for b in team_ids[i + 1 :]]
     incompatible = draw(st.lists(st.sampled_from(pairs), max_size=2 if tight else 1, unique=True))
+    # Verrou (H10) : un match fixé à un créneau, et parfois à un terrain.
+    locks: list[LockedMatch] = []
+    if draw(st.integers(0, 3)) == 0:
+        locks.append(
+            LockedMatch(
+                teams=draw(st.sampled_from(pairs)),
+                leg=draw(st.sampled_from([1, 2])) if double else 1,
+                slot_id=draw(st.sampled_from(slot_ids)),
+                field_id=draw(st.none() | st.sampled_from([f.id for f in fields])),
+            )
+        )
 
     return Tournament(
         name="propriété",
@@ -121,6 +134,7 @@ def tiny_tournaments(draw: st.DrawFn, tight: bool = False) -> Tournament:
         fields=fields,
         slots=slots,
         incompatibilities=[Incompatibility(teams=p) for p in incompatible],
+        locked_matches=locks,
         rules=Rules(
             min_rest_minutes=draw(
                 st.sampled_from([0, 60, 120] if tight else [0, 0, 0, 30, 60, 120])

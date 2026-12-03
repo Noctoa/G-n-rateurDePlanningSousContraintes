@@ -24,7 +24,7 @@ from planning.diagnosis import (
     precheck,
 )
 from planning.domain.fixtures import generate_matches
-from planning.domain.models import Match, Tournament
+from planning.domain.models import Match, Schedule, Tournament
 from planning.optimizer import AnnealingOptions, AnnealingResult, anneal
 from planning.solver.backtracking import SolveResult, SolveStatus, StopCallback
 from planning.solver.guided import solve_guided
@@ -51,12 +51,17 @@ def plan(
     should_stop: StopCallback | None = None,
     optimization_seconds: float = 0.0,
     annealing: AnnealingOptions | None = None,
+    reference: Schedule | None = None,
 ) -> PlanningReport:
     """`should_stop` permet d'annuler depuis un autre thread (cf. l'API et ses jobs).
 
     `optimization_seconds > 0` : le planning trouvé est ensuite amélioré par recuit simulé
     pendant au plus cette durée. Annuler pendant l'optimisation garde le meilleur planning
     obtenu jusque-là (il est valide). `annealing` remplace les réglages par défaut.
+
+    `reference` (re-planification) : planning précédent. Le backtracking essaie d'abord
+    l'ancienne place de chaque match, et le recuit minimise S6 (matchs déplacés). Les
+    matchs inconnus du tournoi actuel sont ignorés.
     """
     matches = generate_matches(tournament)
 
@@ -73,7 +78,10 @@ def plan(
             ),
         )
 
-    result = solve_guided(tournament, matches, timeout_seconds, should_stop)
+    preferred = (
+        {a.match_id: (a.slot_id, a.field_id) for a in reference.assignments} if reference else None
+    )
+    result = solve_guided(tournament, matches, timeout_seconds, should_stop, preferred)
 
     optimization = None
     if result.status is SolveStatus.SOLVED:
@@ -86,7 +94,9 @@ def plan(
             options = replace(
                 annealing or AnnealingOptions(), time_limit_seconds=optimization_seconds
             )
-            optimization = anneal(tournament, matches, result.assignment, options, should_stop)
+            optimization = anneal(
+                tournament, matches, result.assignment, options, should_stop, reference
+            )
             # Filet de sécurité : le recuit ne doit jamais rendre un planning invalide. Si
             # c'était le cas (bug), on garde le planning du backtracking plutôt que d'échouer.
             if validate(tournament, to_schedule(optimization.assignment), matches):

@@ -30,9 +30,9 @@ Les créneaux ne se chevauchent jamais (c'est vérifié au chargement du tournoi
 | Élément du CSP | Dans notre problème |
 |---|---|
 | **Variables** | un match $m \in M$ |
-| **Domaine** de $m$ | les couples $(s, f) \in S \times F$, moins ceux interdits par les contraintes unaires (H3, H4) |
+| **Domaine** de $m$ | les couples $(s, f) \in S \times F$, moins ceux interdits par les contraintes unaires (H3, H4, H10) |
 | **Affectation** | `Assignment(match_id, slot_id, field_id)` ; un `Schedule` complet affecte chaque match une fois |
-| **Contraintes** | les prédicats H1 à H9 ci-dessous |
+| **Contraintes** | les prédicats H1 à H10 ci-dessous |
 
 Taille de l'espace de recherche brut : $(|S| \cdot |F|)^{|M|}$. Pour le dataset `small`
 (15 matchs, 24 couples) c'est $24^{15} \approx 5 \cdot 10^{20}$ ; pour `medium` (56 matchs, 96
@@ -43,7 +43,7 @@ Les contraintes se classent selon leur **arité**, ce qui détermine quand le so
 
 | Arité | Contraintes | Quand les vérifier |
 |---|---|---|
-| Unaire (1 match) | H3, H4 | Une seule fois, en filtrant les domaines avant la recherche |
+| Unaire (1 match) | H3, H4, H10 | Une seule fois, en filtrant les domaines avant la recherche |
 | Binaire (2 matchs) | H1, H2, H5, H7 | À chaque affectation, contre les matchs déjà placés |
 | Globale (n matchs) | H6, H8, H9 | H6 et H8 incrémentalement (compteurs) ; H9 seulement quand plus aucun match ne peut rejoindre le créneau |
 
@@ -110,6 +110,20 @@ Les contraintes se classent selon leur **arité**, ce qui détermine quand le so
 - **Remarque** : seule contrainte qui ne peut pas être violée « par un ajout » ; sur un planning
   partiel elle n'échoue que si les matchs restants ne suffisent plus à atteindre le quota.
 
+### H10 — LOCKED_MATCH : un match verrouillé reste à sa place
+
+- **Définition** : pour chaque verrou $(m, s^*, f^*)$, $s_m = s^*$ et, si un terrain est imposé,
+  $f_m = f^*$.
+- **Exemple** : `LIO`–`AIG` est déjà annoncé samedi 10:00 sur le terrain 1. On régénère le reste
+  du planning (terrain en panne, équipe indisponible…) sans y toucher.
+- **Paramètre** : `locked_matches[]` : `teams` (les deux équipes, dans n'importe quel ordre),
+  `leg` (1 = aller, 2 = retour), `slot_id`, `field_id` (facultatif : sans terrain, seul le
+  créneau est imposé). On désigne le match par ses équipes plutôt que par `M001`, parce que
+  cette désignation ne change pas si l'on modifie le tournoi.
+- **Remarque** : contrainte unaire. Elle réduit le domaine du match à une case, ou à un
+  créneau. Un verrou incompatible avec une indisponibilité, un quota ou un autre verrou est
+  signalé avant la recherche.
+
 ## Contraintes souples
 
 Score d'un planning valide : $\text{score} = \sum_i w_i \cdot \text{pénalité}_i$, où $w_i$ est
@@ -132,6 +146,7 @@ des poids) et indique les contraintes qui font la différence.
 | S3 | AVOID_LATE_SLOTS | 2 |
 | S4 | SPREAD_OVER_DAYS | 2 |
 | S5 | LONG_WAIT | 1 |
+| S6 | STABILITY | 5 |
 
 ### S1 — PREFERRED_SLOTS : jouer sur ses créneaux préférés
 
@@ -161,6 +176,21 @@ des poids) et indique les contraintes qui font la différence.
 - **Pénalité** : pour deux matchs consécutifs d'une équipe **le même jour**, chaque heure
   entamée d'attente au-delà de 3 h (entre la fin de l'un et le début de l'autre).
 - **Exemple** : `LIO` finit à 10:00 et rejoue à 15:00 → 5 h d'attente → pénalité 2.
+
+### S6 — STABILITY : changer le moins possible par rapport au planning précédent
+
+- **Pénalité** : en re-planification uniquement, c'est-à-dire avec un planning de référence
+  (`reference_schedule` de l'API). Un match qui change de créneau coûte 2. Un match qui garde
+  son créneau mais change de terrain coûte 1. Les matchs verrouillés ne comptent pas, puisque
+  leur place est imposée. Sans référence, la pénalité est nulle.
+- **Exemple** : le terrain 2 tombe en panne samedi à 14:00. Le match qui y était passe au
+  terrain 3 à la même heure (pénalité 1) plutôt qu'à dimanche matin (pénalité 2). Les autres
+  matchs ne bougent pas.
+- **Pourquoi un poids élevé** : un planning déjà communiqué a de la valeur. Avec 5, déplacer
+  un match coûte plus qu'une préférence manquée (S1, 3 par équipe). Pour repartir de zéro,
+  on met le poids à 0.
+- **Mise en œuvre** : le backtracking essaie d'abord l'ancienne place de chaque match, puis
+  le recuit simulé minimise S6 avec les autres préférences.
 
 ## Vérifications d'insolubilité évidentes
 

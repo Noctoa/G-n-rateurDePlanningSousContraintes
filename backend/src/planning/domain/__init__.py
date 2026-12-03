@@ -1,10 +1,11 @@
 """Modèle métier du tournoi."""
 
-from planning.domain.fixtures import generate_matches, round_robin_pairings
+from planning.domain.fixtures import generate_matches, locked_matches, round_robin_pairings
 from planning.domain.io import load_tournament, tournament_json_schema
 from planning.domain.models import (
     Assignment,
     Incompatibility,
+    LockedMatch,
     Match,
     Rules,
     Schedule,
@@ -18,6 +19,7 @@ from planning.domain.models import (
 __all__ = [
     "Assignment",
     "Incompatibility",
+    "LockedMatch",
     "Match",
     "Rules",
     "Schedule",
@@ -28,6 +30,7 @@ __all__ = [
     "Venue",
     "generate_matches",
     "load_tournament",
+    "locked_matches",
     "round_robin_pairings",
     "tournament_json_schema",
 ]

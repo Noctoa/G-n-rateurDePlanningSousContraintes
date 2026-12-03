@@ -26,7 +26,8 @@ from typing import Literal
 from pydantic import BaseModel
 
 from planning.constraints.catalog import HardConstraintId as H
-from planning.domain.models import Match, Slot, Team, Tournament
+from planning.domain.fixtures import locked_matches
+from planning.domain.models import LockedMatch, Match, Slot, Team, Tournament
 from planning.solver.backtracking import SolveStatus, StopCallback, solve
 from planning.solver.csp import Constraint, Problem
 
@@ -72,6 +73,7 @@ SUGGESTIONS: dict[H, str] = {
     H.INCOMPATIBLE_TEAMS: "retirer ou revoir l'incompatibilité entre les équipes concernées",
     H.SLOT_QUOTA_MAX: "augmenter le nombre maximum de matchs des créneaux concernés",
     H.SLOT_QUOTA_MIN: "baisser le nombre minimum de matchs des créneaux concernés",
+    H.LOCKED_MATCH: "déverrouiller ou déplacer les matchs verrouillés concernés",
 }
 
 
@@ -319,6 +321,81 @@ def _check_quotas_min(
     return conflicts
 
 
+def _lock_conflict(lock: LockedMatch, refs: list[ConstraintRef], why: str) -> Conflict:
+    return Conflict(
+        source="precheck",
+        constraints=[ConstraintRef(id=H.LOCKED_MATCH, label=f"verrou {lock.describe()}"), *refs],
+        explanation=f"Le match {lock.describe()} est verrouillé, mais {why}.",
+        suggestions=_suggestions([H.LOCKED_MATCH, *(r.id for r in refs)]),
+    )
+
+
+def _check_locks(t: Tournament, matches: list[Match], places: dict[str, int]) -> list[Conflict]:
+    """Verrous (H10) incompatibles avec une indisponibilité, un quota ou un autre verrou."""
+    conflicts = []
+    locks = locked_matches(t, matches)
+    by_id = {m.id: m for m in matches}
+    for match_id, lock in locks.items():
+        for team_id in by_id[match_id].teams:
+            team = t.team(team_id)
+            if lock.slot_id in team.unavailable_slots:
+                ref = ConstraintRef(id=H.TEAM_UNAVAILABLE, label=f"indisponibilités de {team.name}")
+                why = f"{team.name} est indisponible au créneau {lock.slot_id}"
+                conflicts.append(_lock_conflict(lock, [ref], why))
+        if lock.field_id is not None:
+            venue = next(f for f in t.fields if f.id == lock.field_id)
+            if lock.slot_id in venue.unavailable_slots:
+                ref = ConstraintRef(
+                    id=H.FIELD_UNAVAILABLE, label=f"indisponibilités de {venue.name}"
+                )
+                why = f"le terrain {venue.name} est indisponible à ce créneau"
+                conflicts.append(_lock_conflict(lock, [ref], why))
+                continue
+        if places[lock.slot_id] == 0:
+            refs = [ConstraintRef(id=H.FIELD_UNAVAILABLE, label="terrains indisponibles")]
+            if t.slot(lock.slot_id).max_matches == 0:
+                refs = [ConstraintRef(id=H.SLOT_QUOTA_MAX, label=f"{lock.slot_id} : 0 match max")]
+            why = f"le créneau {lock.slot_id} ne peut accueillir aucun match"
+            conflicts.append(_lock_conflict(lock, refs, why))
+
+    per_slot: dict[str, list[str]] = defaultdict(list)
+    for match_id, lock in locks.items():
+        per_slot[lock.slot_id].append(match_id)
+    incompatible = {frozenset(inc.teams) for inc in t.incompatibilities}
+    for slot_id, ids in per_slot.items():
+        for i, a in enumerate(ids):
+            for b in ids[i + 1 :]:
+                ma, mb = by_id[a], by_id[b]
+                shared = set(ma.teams) & set(mb.teams)
+                clash = [
+                    (x, y) for x in ma.teams for y in mb.teams if frozenset((x, y)) in incompatible
+                ]
+                if not shared and not clash:
+                    continue
+                lock_a, lock_b = locks[a], locks[b]
+                if shared:
+                    team = t.team(shared.pop())
+                    ref = ConstraintRef(
+                        id=H.TEAM_ONE_MATCH_PER_SLOT, label=f"{team.name} : un match à la fois"
+                    )
+                    why = f"{lock_b.describe()} l'est aussi et {team.name} joue les deux"
+                else:
+                    x, y = clash[0]
+                    ref = ConstraintRef(
+                        id=H.INCOMPATIBLE_TEAMS, label=f"{x} et {y} jamais en même temps"
+                    )
+                    why = f"{lock_b.describe()} l'est aussi, or {x} et {y} sont incompatibles"
+                conflicts.append(_lock_conflict(lock_a, [ref], why))
+        if len(ids) > places[slot_id]:
+            refs = [ConstraintRef(id=H.FIELD_CAPACITY, label="un match par terrain et créneau")]
+            why = (
+                f"{len(ids)} matchs sont verrouillés au créneau {slot_id}, qui n'en accueille "
+                f"que {places[slot_id]}"
+            )
+            conflicts.append(_lock_conflict(locks[ids[0]], refs, why))
+    return conflicts
+
+
 def precheck(tournament: Tournament, matches: list[Match]) -> list[Conflict]:
     """Conditions nécessaires d'existence d'une solution. Liste vide = rien d'évident."""
     places = _places(tournament)
@@ -328,6 +405,7 @@ def precheck(tournament: Tournament, matches: list[Match]) -> list[Conflict]:
         *_check_team_capacity(tournament, matches, places),
         *_check_incompatibilities(tournament, matches, places),
         *_check_quotas_min(tournament, matches, places),
+        *_check_locks(tournament, matches, places),
     ]
 
 

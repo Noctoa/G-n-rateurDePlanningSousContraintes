@@ -1,4 +1,6 @@
 import type { Tournament } from '../api/client.ts'
+import { formatDay } from '../lib/format.ts'
+import { removeLock } from '../lib/replan.ts'
 import {
   SOFT_CONSTRAINTS,
   addIncompatibility,
@@ -152,5 +154,49 @@ export function SoftWeightsEditor({
         </tbody>
       </table>
     </>
+  )
+}
+
+/** Matchs verrouillés (H10) : posés depuis la grille du planning, retirés ici. */
+export function LockedMatchesEditor({
+  tournament,
+  onChange,
+}: {
+  tournament: Tournament
+  onChange: (t: Tournament) => void
+}) {
+  const locks = tournament.locked_matches ?? []
+  const team = (id: string) => tournament.teams.find((t) => t.id === id)?.name ?? id
+  const slot = (id: string) => {
+    const s = tournament.slots.find((x) => x.id === id)
+    return s ? `${formatDay(s.day)} à ${s.start.slice(0, 5)}` : id
+  }
+  const field = (id: string) => tournament.fields.find((f) => f.id === id)?.name ?? id
+  if (locks.length === 0)
+    return (
+      <p className="muted small">
+        Aucun. Dans le planning généré, le bouton 🔒 d’un match le fixe à sa place pour les
+        générations suivantes.
+      </p>
+    )
+  return (
+    <ul className="chips-list">
+      {locks.map((lock, i) => (
+        <li key={i} className="row wrap">
+          <span>
+            🔒 <b>{team(lock.teams[0])}</b> – <b>{team(lock.teams[1])}</b>
+            {(lock.leg ?? 1) > 1 && ' (retour)'} · {slot(lock.slot_id)}
+            {lock.field_id ? ` · ${field(lock.field_id)}` : ' · terrain libre'}
+          </span>
+          <button
+            className="icon-button"
+            title="Déverrouiller"
+            onClick={() => onChange(removeLock(tournament, i))}
+          >
+            ✕
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -114,6 +114,27 @@ def test_minimal_conflict_is_really_minimal(tournament: Tournament) -> None:
             assert solve(relaxed, None).status is SolveStatus.SOLVED
 
 
+@given(tiny_tournaments(), st.randoms(use_true_random=False))
+def test_replanning_from_a_still_valid_schedule_changes_nothing(
+    tournament: Tournament, rng: random.Random
+) -> None:
+    """Re-planifier sans rien changer au tournoi rend exactement le planning de référence :
+    le solveur essaie d'abord l'ancienne place de chaque match et ne doit pas en dévier."""
+    _describe(tournament)
+    matches = generate_matches(tournament)
+    reference = brute_force(tournament, matches)
+    if reference is None:
+        return
+    # Planning de référence quelconque (pas forcément celui que le solveur trouverait seul).
+    shuffled = list(reference.assignments)
+    rng.shuffle(shuffled)
+    report = plan(tournament, timeout_seconds=None, reference=Schedule(assignments=shuffled))
+    assert report.result is not None and report.result.assignment is not None
+    assert to_schedule(report.result.assignment) == to_schedule(
+        {a.match_id: (a.slot_id, a.field_id) for a in reference.assignments}
+    )
+
+
 # --- Tournois moyens (générateur des benchmarks) : pas d'oracle, mais le checker ----------
 
 

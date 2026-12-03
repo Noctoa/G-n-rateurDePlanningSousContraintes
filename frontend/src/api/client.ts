@@ -39,7 +39,17 @@ export interface Rules {
 
 export type TournamentFormat = 'round_robin' | 'double_round_robin'
 
-export type SoftConstraintId = 'S1' | 'S2' | 'S3' | 'S4' | 'S5'
+export type SoftConstraintId = 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6'
+
+/** Match fixé à l'avance (H10), désigné par ses équipes (dans n'importe quel ordre). */
+export interface LockedMatch {
+  teams: [string, string]
+  /** 1 = aller, 2 = retour. */
+  leg?: number
+  slot_id: string
+  /** Absent : n'importe quel terrain du créneau. */
+  field_id?: string | null
+}
 
 export interface Tournament {
   $schema?: string
@@ -51,13 +61,14 @@ export interface Tournament {
   slots: Slot[]
   incompatibilities?: Incompatibility[]
   rules?: Rules
+  locked_matches?: LockedMatch[]
   /** Poids des contraintes souples ; les absents prennent leur valeur par défaut. */
   weights?: Partial<Record<SoftConstraintId, number>>
 }
 
 // --- Résultats --------------------------------------------------------------------------
 
-export type HardConstraintId = 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9'
+export type HardConstraintId = 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10'
 
 export interface Match {
   id: string
@@ -145,7 +156,24 @@ export interface JobView {
   violations: Violation[]
   score: ScoreReport | null
   optimization: OptimizationView | null
+  /** Re-planification : planning précédent, et ce qui a changé par rapport à lui. */
+  reference_schedule?: Schedule | null
+  changes?: ScheduleChanges | null
   error: string | null
+}
+
+export interface MatchChange {
+  match_id: string
+  /** `slot` : nouveau créneau ; `field` : même créneau, autre terrain ; `added` : nouveau match. */
+  kind: 'slot' | 'field' | 'added'
+  before: Assignment | null
+  after: Assignment
+}
+
+export interface ScheduleChanges {
+  unchanged: number
+  moved: MatchChange[]
+  removed: string[]
 }
 
 /** Recuit simulé appliqué au premier planning trouvé. */
@@ -297,6 +325,8 @@ export const api = {
     timeoutSeconds = 10,
     tournamentId?: string,
     optimizationSeconds = 3,
+    /** Re-planification : planning à modifier le moins possible. */
+    referenceSchedule?: Schedule,
   ) =>
     request<JobCreated>('/schedules', {
       method: 'POST',
@@ -305,14 +335,19 @@ export const api = {
         timeout_seconds: timeoutSeconds,
         optimization_seconds: optimizationSeconds,
         tournament_id: tournamentId,
+        reference_schedule: referenceSchedule,
       }),
     }),
 
   /** Vérifie et note un planning quelconque (généré, importé, modifié à la main). */
-  scoreSchedule: (tournament: Tournament, schedule: Schedule) =>
+  scoreSchedule: (
+    tournament: Tournament,
+    schedule: Schedule,
+    referenceSchedule?: Schedule | null,
+  ) =>
     request<ScoreResponse>('/schedules/score', {
       method: 'POST',
-      body: JSON.stringify({ tournament, schedule }),
+      body: JSON.stringify({ tournament, schedule, reference_schedule: referenceSchedule }),
     }),
 
   getSchedule: (jobId: string) => request<JobView>(`/schedules/${jobId}`),

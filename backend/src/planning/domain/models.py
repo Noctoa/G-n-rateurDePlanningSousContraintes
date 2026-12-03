@@ -101,6 +101,29 @@ class Incompatibility(_Model):
     reason: str | None = None
 
 
+class LockedMatch(_Model):
+    """Un match fixé à l'avance (contrainte dure H10), par exemple déjà annoncé au public.
+
+    Le match est désigné par ses deux équipes (dans n'importe quel ordre) et, en aller-retour,
+    par la manche : cette désignation reste valable si les identifiants `M001`… changent.
+    """
+
+    teams: tuple[str, str]
+    leg: int = Field(default=1, ge=1, le=2, description="1 = aller, 2 = retour.")
+    slot_id: str
+    field_id: str | None = Field(
+        default=None, description="Terrain imposé ; absent = n'importe quel terrain du créneau."
+    )
+
+    @property
+    def key(self) -> tuple[frozenset[str], int]:
+        return frozenset(self.teams), self.leg
+
+    def describe(self) -> str:
+        where = self.slot_id + (f" sur {self.field_id}" if self.field_id else "")
+        return f"{self.teams[0]}–{self.teams[1]}{' (retour)' if self.leg == 2 else ''} à {where}"
+
+
 class TournamentFormat(StrEnum):
     ROUND_ROBIN = "round_robin"
     """Chaque équipe rencontre une fois chaque autre équipe (de sa poule)."""
@@ -135,6 +158,11 @@ class Tournament(_Model):
     slots: list[Slot] = Field(min_length=1)
     incompatibilities: list[Incompatibility] = Field(default_factory=list)
     rules: Rules = Field(default_factory=Rules)
+    locked_matches: list[LockedMatch] = Field(
+        default_factory=list,
+        description="Matchs fixés à un créneau (et éventuellement un terrain) : contrainte dure "
+        "H10, utilisée pour re-planifier sans toucher à ce qui est déjà annoncé.",
+    )
     weights: dict[SoftConstraintId, NonNegativeInt] = Field(
         default_factory=dict,
         description="Poids des contraintes souples (S1…S5). Les poids absents prennent leur "
@@ -212,6 +240,8 @@ class Tournament(_Model):
                 if small:
                     errors.append(f"poule(s) avec moins de 2 équipes : {', '.join(small)}")
 
+        errors += self._lock_errors(slot_ids, team_ids)
+
         ordered = sorted(self.slots, key=lambda s: s.starts_at)
         for prev, nxt in pairwise(ordered):
             if prev.overlaps(nxt):
@@ -220,6 +250,38 @@ class Tournament(_Model):
         if errors:
             raise ValueError("tournoi invalide :\n- " + "\n- ".join(errors))
         return self
+
+    def _lock_errors(self, slot_ids: set[str], team_ids: set[str]) -> list[str]:
+        errors: list[str] = []
+        field_ids = {f.id for f in self.fields}
+        pool_of = {t.id: t.pool for t in self.teams}
+        seen: set[tuple[frozenset[str], int]] = set()
+        cells: set[tuple[str, str]] = set()
+        for lock in self.locked_matches:
+            label = f"match verrouillé {lock.describe()}"
+            a, b = lock.teams
+            unknown = [t for t in (a, b) if t not in team_ids]
+            if unknown:
+                errors.append(f"{label} : équipe inconnue {', '.join(map(repr, unknown))}")
+            elif a == b:
+                errors.append(f"{label} : une équipe ne joue pas contre elle-même")
+            elif pool_of[a] != pool_of[b]:
+                errors.append(f"{label} : les deux équipes ne sont pas dans la même poule")
+            if lock.leg == 2 and self.format is not TournamentFormat.DOUBLE_ROUND_ROBIN:
+                errors.append(f"{label} : pas de match retour hors aller-retour")
+            if lock.slot_id not in slot_ids:
+                errors.append(f"{label} : créneau inconnu {lock.slot_id!r}")
+            if lock.field_id is not None and lock.field_id not in field_ids:
+                errors.append(f"{label} : terrain inconnu {lock.field_id!r}")
+            if lock.key in seen:
+                errors.append(f"{label} : ce match est verrouillé plusieurs fois")
+            seen.add(lock.key)
+            if lock.field_id is not None:
+                cell = (lock.slot_id, lock.field_id)
+                if cell in cells:
+                    errors.append(f"{label} : un autre match est déjà verrouillé sur cette case")
+                cells.add(cell)
+        return errors
 
 
 class Match(_Model):

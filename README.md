@@ -66,6 +66,28 @@ cd backend && uv run python -m planning.optimize ../datasets/medium.json --secon
 Affiche le score avant / après par contrainte et exporte la courbe score / itérations.
 `planning.solve` et l'API l'appliquent aussi (`--optimize` / `optimization_seconds`, 3 s par défaut).
 
+### Re-planifier après un imprévu
+
+Sous un planning généré, chaque match a deux boutons :
+- 🔒 le fixe à sa place (contrainte dure **H10**) ;
+- ✕ ferme son terrain sur ce créneau, en cas de panne ou d'intempérie.
+
+Les cases vides se ferment de la même façon. Une équipe soudain indisponible se déclare dans
+l'étape « Contraintes », où l'on retrouve aussi la liste des matchs verrouillés.
+
+**Régénérer à partir de ce planning** relance la génération en prenant l'ancien planning
+comme référence :
+- le solveur place d'abord les matchs qui peuvent garder leur place ;
+- la contrainte souple **S6** pénalise chaque match déplacé.
+
+Le résultat affiche le diff : nombre de matchs déplacés, ancienne place → nouvelle place, et
+les cartes concernées sont surlignées dans la grille. Sur `medium` et `large`, fermer la case
+de n'importe quel match ne déplace que ce match (168 cas sur 168).
+
+Côté API, `POST /api/schedules` accepte un `reference_schedule`. La réponse contient alors
+`changes`, le diff, et le score tient compte de S6. Les verrous sont décrits dans le tournoi,
+sous `locked_matches` (voir [`docs/constraints.md`](docs/constraints.md), H10 et S6).
+
 ### Sauvegarde et historique
 
 Dans **Mes tournois**, enregistrez le formulaire ou ouvrez un tournoi existant. Générer un
@@ -83,7 +105,6 @@ supprime aussi son historique ; elle est refusée pendant une génération activ
 L'API expose `GET/POST /api/tournaments`, `GET/PUT/DELETE /api/tournaments/{id}` et
 `GET /api/tournaments/{id}/schedules`. `POST /api/schedules` accepte un `tournament_id`
 pour ajouter une génération à un tournoi existant, et renvoie cet identifiant.
-Le champ `score` de l'historique reste `null` jusqu'à l'implémentation du score souple (#12).
 
 ## Qualité
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from planning.checker import Violation
 from planning.diagnosis import Conflict, Diagnosis
 from planning.domain.models import Match, Schedule, Tournament
+from planning.replan import ScheduleChanges
 from planning.scoring import ScoreReport
 
 MAX_TIMEOUT_SECONDS = 60.0
@@ -72,6 +73,9 @@ class ValidationReport(BaseModel):
 class ScoreRequest(BaseModel):
     tournament: Tournament
     schedule: Schedule
+    reference_schedule: Schedule | None = Field(
+        default=None, description="Planning précédent, pour S6 (matchs déplacés)."
+    )
 
 
 class ScoreResponse(BaseModel):
@@ -91,6 +95,12 @@ class ScheduleRequest(BaseModel):
         gt=0,
         le=MAX_TIMEOUT_SECONDS,
         description=f"Temps maximum de recherche (plafonné à {MAX_TIMEOUT_SECONDS:.0f} s).",
+    )
+    reference_schedule: Schedule | None = Field(
+        default=None,
+        description="Re-planification : planning précédent à modifier le moins possible. Le "
+        "solveur part de l'ancienne place de chaque match et S6 pénalise chaque match déplacé. "
+        "La réponse contient alors `changes` (diff ancien / nouveau).",
     )
     optimization_seconds: float = Field(
         default=3.0,
@@ -196,6 +206,13 @@ class JobView(BaseModel):
         default=None,
         description="Contraintes souples : score pondéré (plus bas = meilleur) et détail des "
         "pénalités. Présent si `solved`.",
+    )
+    reference_schedule: Schedule | None = Field(
+        default=None, description="Planning précédent, en re-planification."
+    )
+    changes: ScheduleChanges | None = Field(
+        default=None,
+        description="Diff avec `reference_schedule`. Présent si `solved` en re-planification.",
     )
     optimization: OptimizationView | None = Field(
         default=None, description="Présent si le recuit simulé a tourné."

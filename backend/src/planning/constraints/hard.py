@@ -101,6 +101,21 @@ class SlotsUnavailable(UnaryConstraint):
         return slot_id not in self.forbidden_slots
 
 
+class LockedPlacement(UnaryConstraint):
+    """H10 : un match verrouillé ne peut prendre que son créneau (et son terrain, si imposé)."""
+
+    id = H.LOCKED_MATCH
+
+    def __init__(self, variable: Variable, slot_id: str, field_id: str | None, label: str) -> None:
+        super().__init__([variable], label)
+        self.slot_id = slot_id
+        self.field_id = field_id
+
+    def allows(self, var: Variable, value: Value) -> bool:
+        slot_id, field_id = value
+        return slot_id == self.slot_id and self.field_id in (None, field_id)
+
+
 class MinRest(Constraint):
     """H5 : au moins `rest_minutes` entre la fin d'un match d'une équipe et le début du suivant."""
 

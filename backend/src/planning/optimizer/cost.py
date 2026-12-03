@@ -6,6 +6,7 @@ trop lent pour des dizaines de milliers d'itérations. Ici, le même total est d
     coût = w1·Σ S1(match) + w3·Σ S3(match)       (ne dépend que du créneau du match)
          + w2·S2(charges des terrains)           (O(|F|) à partir des compteurs)
          + Σ_équipes [ w4·S4(équipe) + w5·S5(équipe) ]
+         + w6·Σ S6(match)                        (place du match vs planning de référence)
 
 Un mouvement ne touche que quelques matchs, donc quelques équipes : seul leur coût est
 recalculé. Un test vérifie que `total` reste égal à `scoring.score(...).total`.
@@ -19,18 +20,28 @@ from itertools import pairwise
 from math import ceil, floor
 
 from planning.constraints.catalog import SoftConstraintId as S
-from planning.domain.models import Match, Slot, Tournament
-from planning.scoring import LONG_WAIT_THRESHOLD
+from planning.domain.fixtures import locked_matches
+from planning.domain.models import Match, Schedule, Slot, Tournament
+from planning.scoring import LONG_WAIT_THRESHOLD, moved_penalty
 from planning.solver.csp import Value
 
 _HOUR = timedelta(hours=1)
 
 
 class CostModel:
-    def __init__(self, tournament: Tournament, matches: list[Match]) -> None:
+    def __init__(
+        self, tournament: Tournament, matches: list[Match], reference: Schedule | None = None
+    ) -> None:
         w = tournament.effective_weights
         self.w1, self.w2, self.w3 = w[S.PREFERRED_SLOTS], w[S.FIELD_BALANCE], w[S.AVOID_LATE_SLOTS]
-        self.w4, self.w5 = w[S.SPREAD_OVER_DAYS], w[S.LONG_WAIT]
+        self.w4, self.w5, self.w6 = w[S.SPREAD_OVER_DAYS], w[S.LONG_WAIT], w[S.STABILITY]
+        locked = locked_matches(tournament, matches)
+        known = {m.id for m in matches}
+        self.reference: dict[str, Value] = {
+            a.match_id: (a.slot_id, a.field_id)
+            for a in (reference.assignments if reference else [])
+            if a.match_id in known and a.match_id not in locked
+        }
         self.slots: dict[str, Slot] = {s.id: s for s in tournament.slots}
         self.matches = {m.id: m for m in matches}
         self.fields = [f.id for f in tournament.fields]
@@ -57,6 +68,14 @@ class CostModel:
         }
 
     # --- composantes ---------------------------------------------------------------------
+
+    def match_cost(self, match_id: str, value: Value) -> int:
+        """S1 + S3 + S6 pondérés d'un match à la place `value`."""
+        cost = self.slot_cost[match_id][value[0]]
+        before = self.reference.get(match_id)
+        if before is not None and self.w6:
+            cost += self.w6 * moved_penalty(before, value)
+        return cost
 
     def field_cost(self, loads: Counter[str], n_placed: int) -> int:
         mean = n_placed / len(self.fields)
@@ -92,7 +111,7 @@ class CostState:
         self.team_costs = {
             t: model.team_cost(t, list(ms.values())) for t, ms in self.team_slots.items()
         }
-        self.match_costs = sum(model.slot_cost[m][s] for m, (s, _) in assignment.items())
+        self.match_costs = sum(model.match_cost(m, v) for m, v in assignment.items())
         self.total = self._total()
 
     def _total(self) -> int:
@@ -108,7 +127,7 @@ class CostState:
         teams: set[str] = set()
         for m, new in changes.items():
             old = self.assignment[m]
-            self.match_costs += self.model.slot_cost[m][new[0]] - self.model.slot_cost[m][old[0]]
+            self.match_costs += self.model.match_cost(m, new) - self.model.match_cost(m, old)
             self.loads[old[1]] -= 1
             self.loads[new[1]] += 1
             self.assignment[m] = new

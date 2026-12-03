@@ -23,7 +23,7 @@ from enum import StrEnum
 from math import exp, log
 from time import perf_counter
 
-from planning.domain.models import Match, Tournament
+from planning.domain.models import Match, Schedule, Tournament
 from planning.optimizer.cost import CostModel, CostState
 from planning.solver.backtracking import StopCallback
 from planning.solver.csp import Value, Variable
@@ -102,16 +102,21 @@ class AnnealingResult:
 
 class _Annealer:
     def __init__(
-        self, tournament: Tournament, matches: list[Match], assignment: dict[Variable, Value]
+        self,
+        tournament: Tournament,
+        matches: list[Match],
+        assignment: dict[Variable, Value],
+        reference: Schedule | None = None,
     ) -> None:
         self.problem = build_problem(tournament, matches)
         domains = self.problem.node_consistent_domains()
         self.domain_list = domains
         self.domain_set = {v: set(d) for v, d in domains.items()}
-        self.variables = list(assignment)
+        # Un match verrouillé (domaine d'une seule case) ne bouge jamais : inutile de le tirer.
+        self.variables = [m for m in assignment if len(domains[m]) > 1]
         self.slots = [s.id for s in tournament.slots]
         self.assignment = dict(assignment)
-        self.cost = CostState(CostModel(tournament, matches), self.assignment)
+        self.cost = CostState(CostModel(tournament, matches, reference), self.assignment)
         self.owner: dict[Value, Variable] = {v: m for m, v in self.assignment.items()}
 
     # --- voisinages ---------------------------------------------------------------------
@@ -187,12 +192,16 @@ def anneal(
     assignment: dict[Variable, Value],
     options: AnnealingOptions | None = None,
     should_stop: StopCallback | None = None,
+    reference: Schedule | None = None,
 ) -> AnnealingResult:
-    """Améliore `assignment` (planning complet et valide) ; renvoie le meilleur trouvé."""
+    """Améliore `assignment` (planning complet et valide) ; renvoie le meilleur trouvé.
+
+    `reference` : planning précédent ; S6 pénalise alors chaque match déplacé.
+    """
     opts = options or AnnealingOptions()
     started = perf_counter()
     rng = random.Random(opts.seed)
-    ann = _Annealer(tournament, matches, assignment)
+    ann = _Annealer(tournament, matches, assignment, reference)
     kinds = list(MoveKind)
     initial = ann.cost.total
     best_cost, best = initial, dict(ann.assignment)
