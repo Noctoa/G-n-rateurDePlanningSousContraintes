@@ -38,9 +38,17 @@ testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
+[tool.uv]
+# `cpsat` (OR-Tools, #18) sert aux tests et benchmarks de comparaison, pas à l'API :
+# installé par défaut en développement et en CI, absent d'une installation du paquet.
+default-groups = ["dev", "cpsat"]
+
 [dependency-groups]
 bench = [
     "matplotlib>=3.9",
+]
+cpsat = [
+    "ortools>=9.15.6755",
 ]
 dev = [
     "httpx>=0.28.1",

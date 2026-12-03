@@ -55,6 +55,11 @@ VARIANTS: dict[str, Solver] = {
 }
 """Le solveur guidé est celui de la production ; les autres sont le backtracking générique."""
 
+CPSAT_VARIANTS = {"CP-SAT": False, "CP-SAT optimisé": True}
+"""Référence OR-Tools (#18) : faisabilité seule, ou minimisation du score souple. Groupe
+optionnel `cpsat` ; `--cpsat-workers` fixe le nombre de threads (notre solveur en a un)."""
+ALL_VARIANTS = [*VARIANTS, *CPSAT_VARIANTS]
+
 SWEEPS = {"teams": int, "density": float, "days": int, "capacity": float}
 
 
@@ -76,6 +81,10 @@ class Run:
     score_initial: int | None
     score_final: int | None
     anneal_seconds: float | None
+    bound: int | None = None
+    """CP-SAT optimisé : borne inférieure prouvée du score souple."""
+    first_seconds: float | None = None
+    """Temps jusqu'à la première solution valide (CP-SAT optimisé : avant d'optimiser)."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +94,9 @@ class Task:
     x: float
     timeout: float
     anneal_iterations: int
+    cpsat_workers: int = 8
+    anneal_seconds: float = 0.0
+    """> 0 : recuit limité en temps (comme en production) au lieu d'un nombre d'itérations."""
 
 
 def run_task(task: Task) -> Run:
@@ -111,6 +123,8 @@ def run_task(task: Task) -> Run:
             anneal_seconds=None,
         )
 
+    if task.variant in CPSAT_VARIANTS:
+        return _run_cpsat(task, tournament, matches, base)
     started = perf_counter()
     result = VARIANTS[task.variant](tournament, matches, task.timeout)
     seconds = perf_counter() - started
@@ -118,9 +132,13 @@ def run_task(task: Task) -> Run:
     if result.assignment is not None:
         valid = validate(tournament, to_schedule(result.assignment), matches) == []
         score_initial = score(tournament, to_schedule(result.assignment), matches).total
-        if task.anneal_iterations and valid:
-            options = AnnealingOptions(
-                time_limit_seconds=600, max_iterations=task.anneal_iterations, seed=0
+        if (task.anneal_iterations or task.anneal_seconds) and valid:
+            options = (
+                AnnealingOptions(time_limit_seconds=task.anneal_seconds, seed=0)
+                if task.anneal_seconds
+                else AnnealingOptions(
+                    time_limit_seconds=600, max_iterations=task.anneal_iterations, seed=0
+                )
             )
             optimized = anneal(tournament, matches, result.assignment, options)
             score_final, anneal_seconds = optimized.best_cost, optimized.elapsed_seconds
@@ -134,6 +152,36 @@ def run_task(task: Task) -> Run:
         score_initial=score_initial,
         score_final=score_final,
         anneal_seconds=anneal_seconds,
+        first_seconds=seconds if result.assignment is not None else None,
+    )
+
+
+def _run_cpsat(
+    task: Task, tournament: Tournament, matches: list[Match], base: dict[str, Any]
+) -> Run:
+    from planning.cpsat import solve_cpsat
+
+    optimize = CPSAT_VARIANTS[task.variant]
+    r = solve_cpsat(
+        tournament, matches, task.timeout, optimize=optimize, workers=task.cpsat_workers
+    )
+    valid = total = None
+    if r.assignment is not None:
+        schedule = to_schedule(r.assignment)
+        valid = validate(tournament, schedule, matches) == []
+        total = score(tournament, schedule, matches).total
+    return Run(
+        **base,
+        status=str(r.status),
+        valid=valid,
+        seconds=r.seconds,
+        nodes=int(r.stats.get("branches", 0)),
+        backtracks=int(r.stats.get("conflicts", 0)),
+        score_initial=total,
+        score_final=None,
+        anneal_seconds=None,
+        bound=r.bound,
+        first_seconds=r.first_solution_seconds,
     )
 
 
@@ -145,6 +193,8 @@ def tasks(
     base: GeneratorParams,
     timeout: float,
     anneal_iterations: int,
+    cpsat_workers: int = 8,
+    anneal_seconds: float = 0.0,
 ) -> list[Task]:
     out = []
     for value in values:
@@ -153,7 +203,10 @@ def tasks(
             for variant in variants:
                 # Le recuit ne dépend pas du solveur : on ne le mesure que sur la production.
                 iterations = anneal_iterations if variant == "guidé" else 0
-                out.append(Task(variant, params, value, timeout, iterations))
+                seconds = anneal_seconds if variant == "guidé" else 0.0
+                out.append(
+                    Task(variant, params, value, timeout, iterations, cpsat_workers, seconds)
+                )
     return out
 
 
@@ -201,6 +254,10 @@ class Summary:
     score_initial: float | None
     score_final: float | None
     invalid: int
+    bound: float | None = None
+    optimal: int = 0
+    """CP-SAT optimisé : résolutions où l'optimum est prouvé (score = borne)."""
+    first_median: float | None = None
 
 
 def _median(values: list[float]) -> float | None:
@@ -230,6 +287,9 @@ def summarize(runs: list[Run]) -> list[Summary]:
                 score_initial=_median([r.score_initial for r in ok if r.score_initial is not None]),
                 score_final=_median([r.score_final for r in ok if r.score_final is not None]),
                 invalid=sum(r.valid is False for r in group),
+                bound=_median([r.bound for r in ok if r.bound is not None]),
+                optimal=sum(r.bound is not None and r.score_initial == r.bound for r in ok),
+                first_median=_median([r.first_seconds for r in ok if r.first_seconds is not None]),
             )
         )
     return out
@@ -248,10 +308,10 @@ def _fmt_int(value: float | None) -> str:
 def render_markdown(summaries: list[Summary], sweep: str, title: str) -> str:
     anneal = any(s.score_final is not None for s in summaries)
     head = (
-        f"| {sweep} | Variante | Matchs | Places | Succès | Temps médian | Temps max "
-        "| Nœuds | Retours arrière | Score souple |"
+        f"| {sweep} | Variante | Matchs | Places | Succès | 1re solution | Temps médian "
+        "| Temps max | Nœuds | Retours arrière | Score souple |"
     )
-    lines = [f"### {title}", "", head, "|--:|---|--:|--:|--:|--:|--:|--:|--:|--:|"]
+    lines = [f"### {title}", "", head, "|--:|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
     for s in summaries:
         success = f"{s.solved}/{s.runs}"
         if s.infeasible:
@@ -261,9 +321,13 @@ def render_markdown(summaries: list[Summary], sweep: str, title: str) -> str:
         soft = _fmt_int(s.score_initial)
         if anneal and s.score_final is not None:
             soft += f" → {_fmt_int(s.score_final)}"
+        if s.bound is not None:
+            soft += f" (borne {_fmt_int(s.bound)}"
+            soft += f", optimum prouvé {s.optimal}/{s.solved})" if s.optimal else ")"
         lines.append(
             f"| {s.x:g} | {s.variant} | {s.matches} | {s.places} | {success} "
-            f"| {_fmt_time(s.time_median)} | {_fmt_time(s.time_max)} "
+            f"| {_fmt_time(s.first_median)} | {_fmt_time(s.time_median)} "
+            f"| {_fmt_time(s.time_max)} "
             f"| {_fmt_int(s.nodes_median)} | {_fmt_int(s.backtracks_median)} | {soft} |"
         )
     return "\n".join(lines) + "\n"
@@ -285,7 +349,7 @@ def read_csv(path: Path) -> list[Run]:
             return value
         if name == "valid":
             return value == "True"
-        if name in ("x", "seconds", "anneal_seconds"):
+        if name in ("x", "seconds", "anneal_seconds", "first_seconds"):
             return float(value)
         return int(value)
 
@@ -314,7 +378,13 @@ def plot(summaries: list[Summary], runs: list[Run], sweep: str, title: str, path
         return False
 
     variants = list(dict.fromkeys(s.variant for s in summaries))
-    colors = dict(zip(variants, ["#2f5bea", "#e8833a", "#3aa37a", "#9a5bd6"], strict=False))
+    colors = dict(
+        zip(
+            variants,
+            ["#2f5bea", "#e8833a", "#9a5bd6", "#7f8c8d", "#c0392b", "#3aa37a"],
+            strict=False,
+        )
+    )
     fig, axes = plt.subplots(2, 2, figsize=(11, 7.5))
     (ax_time, ax_success), (ax_nodes, ax_score) = axes
     log_x = sweep == "teams"
@@ -363,6 +433,24 @@ def plot(summaries: list[Summary], runs: list[Run], sweep: str, title: str, path
         ax_score.plot(
             xs, [s.score_final for s in guided], "o-", color="#2f5bea", label="après recuit simulé"
         )
+    cpsat = sorted(
+        (s for s in summaries if s.bound is not None and s.score_initial is not None),
+        key=lambda s: s.x,
+    )
+    if cpsat:
+        xs = [s.x for s in cpsat]
+        ax_score.plot(
+            xs, [s.score_initial for s in cpsat], "s-", color="#3aa37a", label="CP-SAT optimisé"
+        )
+        ax_score.plot(
+            xs,
+            [s.bound for s in cpsat],
+            "v:",
+            color="#3aa37a",
+            alpha=0.7,
+            label="borne inférieure CP-SAT",
+        )
+    if guided or cpsat:
         ax_score.legend(fontsize=8)
     else:
         ax_score.set_visible(False)
@@ -370,7 +458,7 @@ def plot(summaries: list[Summary], runs: list[Run], sweep: str, title: str, path
     ax_time.set(yscale="log", ylabel="temps de résolution (s, log)", title="Temps (réussites)")
     ax_success.set(ylabel="résolus sous timeout (%)", ylim=(-5, 105), title="Taux de succès")
     ax_nodes.set(yscale="log", ylabel="médiane (log)", title="Nœuds (—) et retours arrière (- -)")
-    ax_score.set(ylabel="score souple (plus bas = mieux)", title="Score souple (solveur guidé)")
+    ax_score.set(ylabel="score souple (plus bas = mieux)", title="Score souple")
     for ax in (ax_time, ax_success, ax_nodes, ax_score):
         ax.set_xlabel(LABELS[sweep])
         ax.grid(alpha=0.3)
@@ -403,7 +491,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--seeds", type=int, default=5, help="graines par valeur (défaut 5)")
     parser.add_argument("--timeout", type=float, default=10.0, help="par résolution (défaut 10)")
-    parser.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
+    parser.add_argument(
+        "--variants",
+        nargs="+",
+        choices=ALL_VARIANTS,
+        default=list(VARIANTS),
+        help="CP-SAT et « CP-SAT optimisé » demandent `uv sync --group cpsat`",
+    )
+    parser.add_argument(
+        "--anneal-seconds",
+        type=float,
+        default=0.0,
+        help="recuit limité en temps (arrêt aussi sur stagnation) au lieu d'itérations",
+    )
+    parser.add_argument("--cpsat-workers", type=int, default=8, help="threads de CP-SAT (défaut 8)")
     parser.add_argument(
         "--anneal-iterations",
         type=int,
@@ -448,7 +549,15 @@ def main(argv: list[str] | None = None) -> int:
         runs = read_csv(csv_path)
     else:
         task_list = tasks(
-            sweep, values, args.seeds, args.variants, base, args.timeout, args.anneal_iterations
+            sweep,
+            values,
+            args.seeds,
+            args.variants,
+            base,
+            args.timeout,
+            args.anneal_iterations,
+            args.cpsat_workers,
+            args.anneal_seconds,
         )
         runs = run_all(task_list, args.jobs)
         write_csv(csv_path, runs)

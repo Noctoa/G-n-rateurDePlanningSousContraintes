@@ -57,6 +57,22 @@ uv run python -m planning.generator --teams 64 --seed 3 -o tournoi.json   # un t
 Protocole, résultats (8 → 128 équipes, marge, densité d'indisponibilités) et analyse :
 [`docs/benchmarks.md`](docs/benchmarks.md).
 
+### Comparer avec OR-Tools CP-SAT
+
+```bash
+cd backend && uv run python -m planning.cpsat ../datasets/medium.json --seconds 10
+```
+
+Le même problème est modélisé avec CP-SAT : mêmes contraintes dures, et un objectif égal à
+notre score souple. La commande compare le temps du premier planning, le score final et la
+borne inférieure prouvée par CP-SAT. Ce groupe de dépendances (`cpsat`) est installé par
+défaut avec `uv sync`.
+
+Résultats et analyse dans [`docs/benchmarks.md`](docs/benchmarks.md#4-référence-industrielle--or-tools-cp-sat-18) :
+- le recuit atteint ou frôle l'optimum prouvé ;
+- notre solveur trouve un premier planning plus vite sur les cas courants ;
+- quand la marge est serrée, CP-SAT l'emporte nettement.
+
 ### Optimiser les préférences (recuit simulé)
 
 ```bash

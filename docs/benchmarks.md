@@ -48,6 +48,11 @@ B="uv run --group bench python -m planning.benchmarks --seeds 5 --timeout 10 --j
 $B --sweep teams 8 16 32 64 96 128 --name volume
 $B --sweep days 3 4 5 6 8 --teams 32 --name marge
 $B --sweep density 0 0.1 0.2 0.3 0.4 0.5 --teams 32 --days 5 --name densite
+# Référence CP-SAT (#18, section 4) : 20 s par solveur, recuit limité au même budget
+$B --sweep teams 8 16 32 64 --seeds 3 --timeout 20 --anneal-seconds 20 --jobs 2 \
+   --variants guidé CP-SAT "CP-SAT optimisé" --name cpsat
+$B --sweep days 4 5 --teams 32 --timeout 60 --anneal-iterations 0 --jobs 2 \
+   --variants guidé CP-SAT --name cpsat-marge
 # Refaire tableaux et graphiques sans relancer : ajouter --from-csv
 ```
 
@@ -155,6 +160,110 @@ Tableau complet, avec nœuds et scores : [`benchmarks/volume.md`](benchmarks/vol
   recuit remonte en revanche (417 → 565) : il reste moins de liberté pour satisfaire les
   préférences.
 
+## 4. Référence industrielle : OR-Tools CP-SAT (#18)
+
+`planning/cpsat.py` modélise **le même problème** avec CP-SAT. Le modèle est écrit d'après
+[`constraints.md`](constraints.md), sans réutiliser notre solveur :
+- un booléen `x[match, créneau, terrain]` par case autorisée par H3, H4 et H10 ;
+- « exactement une case par match » ;
+- H1, H2, H5, H6, H7, H8 et H9 en contraintes linéaires ;
+- un objectif **égal au score** S1–S6, avec les mêmes poids et les mêmes arrondis. Un test
+  vérifie que la valeur de l'objectif est égale à `scoring.score` sur la solution.
+
+Les plannings de CP-SAT passent par le même checker que les nôtres : tous sont valides.
+Des tests Hypothesis comparent aussi CP-SAT à l'oracle exhaustif sur de petits tournois.
+
+Trois variantes sont comparées :
+- **guidé** : notre solveur de production. On mesure le temps du premier planning, puis le
+  score après un recuit simulé de **20 s au plus**, qui s'arrête aussi s'il stagne, comme
+  dans l'API.
+- **CP-SAT** : faisabilité seule, contraintes dures uniquement.
+- **CP-SAT optimisé** : minimisation du score pendant 20 s. CP-SAT donne aussi une **borne
+  inférieure prouvée** : aucun planning ne peut faire mieux. Si le score atteint la borne,
+  l'optimum est prouvé.
+
+CP-SAT tourne avec 8 threads (`--cpsat-workers`), notre solveur avec un seul.
+
+```bash
+uv run python -m planning.cpsat ../datasets/medium.json --seconds 10   # face à face sur un fichier
+```
+
+### 4.1 Volume : 8 à 64 équipes, 20 s par solveur
+
+![CP-SAT](benchmarks/cpsat.png)
+
+| Équipes | Matchs | 1re solution guidé | 1re solution CP-SAT | Score guidé + recuit | Score CP-SAT optimisé | Borne CP-SAT |
+|--:|--:|--:|--:|--:|--:|--:|
+| 8 | 28 | 8 ms | 75 ms | **125** | 125 (optimum prouvé 3/3) | 125 |
+| 16 | 56 | 52 ms | 319 ms | 190 | **188** (optimum prouvé 3/3) | 188 |
+| 32 | 112 | 294 ms | 2,09 s | **357** | 358 (20 s, non prouvé) | 344 |
+| 64 | 224 | 2,13 s | 5,47 s | **732** | aucune solution en 20 s | — |
+
+Médianes sur 3 graines. Détail par graine : [`benchmarks/cpsat.md`](benchmarks/cpsat.md) et
+[`benchmarks/cpsat.csv`](benchmarks/cpsat.csv).
+
+Sur les jeux de données du dépôt (`python -m planning.cpsat`, 10 s), le recuit atteint
+l'optimum prouvé par CP-SAT :
+- `small` : 12 = 12 ;
+- `medium` : 36 = 36 ;
+- `large` : 2, égal à la borne de CP-SAT après 60 s.
+
+Sur `large`, CP-SAT met lui-même 18 s pour trouver une première solution de l'objectif
+complet, puis 60 s pour descendre à 3.
+
+### 4.2 Marge serrée : 32 équipes, 4 et 5 jours, 60 s
+
+| Jours | Places / match | guidé | CP-SAT (8 threads) | CP-SAT (1 thread) |
+|--:|--:|--:|--:|--:|
+| 4 | 1,14 | **0/5**, timeout à 60 s (≈ 300 000 retours arrière) | **5/5**, 1,17 s | 3/3 testées, ≈ 4,5 s |
+| 5 | 1,43 | 5/5, 239 ms | 5/5, 1,58 s | — |
+
+Détail : [`benchmarks/cpsat-marge.md`](benchmarks/cpsat-marge.md).
+
+### Analyse : où notre solveur tient la route, où il décroche
+
+- **Premier planning, cas courants : notre solveur est 2,5 à 10 fois plus rapide.** Le
+  solveur guidé place chaque match sans reculer : 112 nœuds pour 112 matchs, 0 retour
+  arrière. CP-SAT paie d'abord la construction et le prétraitement de son modèle
+  (11 000 booléens à 32 équipes), avant même de chercher.
+- **Qualité : le recuit tient la comparaison avec un solveur exact.**
+  - À 8 équipes, il atteint l'optimum prouvé sur les 3 graines.
+  - À 16 équipes, il reste à 2 points au plus de l'optimum (1 %).
+  - À 32 équipes, il fait mieux que CP-SAT optimisé en 20 s (357 contre 358 en médiane) et
+    reste à moins de 4 % de la borne prouvée.
+  - À 64 équipes, CP-SAT optimisé ne produit plus rien en 20 s. Le modèle de S5 (attentes
+    entre matchs consécutifs) ajoute une variable par paire de créneaux d'un même jour et
+    par équipe, ce qui alourdit l'objectif. Le recuit, lui, rend un planning à 732.
+
+  CP-SAT apporte ce que le recuit ne peut pas donner : **une borne**. Grâce à elle, on sait
+  maintenant que nos scores sont optimaux ou presque, alors qu'avant on pouvait seulement
+  dire « le recuit ne trouve pas mieux ».
+- **Marge serrée : notre solveur décroche nettement.** À 1,14 place par match, il échouait
+  déjà en 10 s (section 2). Avec 60 s, il échoue toujours, après 200 000 à 300 000 retours
+  arrière. CP-SAT résout ces 5 instances en 1,2 s, et en ≈ 4,5 s sur un seul thread.
+
+  Ce n'est donc pas une question de parallélisme : CP-SAT ne recule presque pas (0 à 2
+  conflits). Sa propagation voit des contraintes **globales** :
+  - « exactement un » par match ;
+  - les capacités par créneau ;
+  - les cliques équipe × créneaux trop proches pour le repos ;
+  - la relaxation linéaire de l'ensemble.
+
+  Notre forward checking raisonne match par match : il ne voit qu'une partie de ces
+  contraintes. Et notre backtracking chronologique, sans apprentissage de clauses, reprend
+  les mêmes erreurs dans d'autres branches.
+
+  Ces instances étaient classées « inconnu » dans la section 2 ; elles sont donc toutes
+  solubles.
+- **Pistes, par ordre de rendement probable :**
+  1. un raisonnement de capacité par jour et par équipe dans la propagation : les matchs
+     restants d'une équipe tiennent-ils dans les créneaux encore compatibles avec le repos ?
+     La coupe actuelle n'en est qu'une version faible ;
+  2. des redémarrages avec une graine d'ordre différente, pour sortir d'un mauvais choix
+     précoce ;
+  3. en dernier recours, **déléguer à CP-SAT** quand notre solveur dépasse son budget. Les
+     deux renvoient le même format de planning et passent par le même checker.
+
 ## Conclusions
 
 1. **Jusqu'à 96 équipes (336 matchs), le solveur de production génère un planning valide en
@@ -171,3 +280,8 @@ Tableau complet, avec nœuds et scores : [`benchmarks/volume.md`](benchmarks/vol
    chronologique est 2 à 3 fois plus rapide. Mais il est le seul à s'effondrer quand le
    problème se resserre (1/5 à 50 % d'indisponibilités). Le solveur guidé est le seul à
    réussir toutes les instances solubles de ces trois balayages, hors 128 équipes.
+5. **Face à CP-SAT (section 4)** :
+   - notre solveur trouve un premier planning plus vite sur les cas courants ;
+   - son recuit atteint ou frôle l'optimum prouvé ;
+   - il ne sait pas conclure quand la marge est serrée, là où CP-SAT résout en 1 s des
+     instances qu'on croyait peut-être insolubles.
