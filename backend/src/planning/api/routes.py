@@ -11,11 +11,14 @@ from planning import __version__
 from planning.api.jobs import JobManager
 from planning.api.schemas import (
     EXAMPLE_TOURNAMENT,
+    ExplainRequest,
     InputError,
     JobCreated,
     JobView,
     SavedSchedule,
     SavedTournament,
+    ScheduleEdit,
+    ScheduleEditRejected,
     ScheduleRequest,
     ScoreRequest,
     ScoreResponse,
@@ -26,6 +29,7 @@ from planning.checker import validate
 from planning.diagnosis import precheck
 from planning.domain.fixtures import generate_matches
 from planning.domain.models import Tournament
+from planning.explain import MatchExplanation, explain_match
 from planning.persistence import Store, TournamentBusyError
 from planning.scoring import score
 
@@ -220,6 +224,68 @@ def score_schedule(request: ScoreRequest) -> ScoreResponse:
         violations=validate(request.tournament, request.schedule, matches),
         score=score(request.tournament, request.schedule, matches, request.reference_schedule),
     )
+
+
+@router.post(
+    "/schedules/explain",
+    tags=["plannings"],
+    summary="Expliquer la place d'un match",
+    description="Pour le match `match_id`, essaie chaque case (créneau × terrain) : déplacement "
+    "si elle est libre, échange avec son occupant sinon. Une case est **interdite** si le "
+    "vérificateur indépendant y trouve une nouvelle violation (la raison est donnée en une "
+    "ligne) ; sinon elle est **autorisée** et `score_delta` donne la variation du score "
+    "souple. `summary` résume pourquoi le match est à sa place actuelle.",
+    responses={422: {"description": "Match inconnu ou non placé dans `schedule`."}},
+)
+def explain_schedule(request: ExplainRequest) -> MatchExplanation:
+    matches = generate_matches(request.tournament)
+    try:
+        return explain_match(
+            request.tournament,
+            request.schedule,
+            request.match_id,
+            matches,
+            request.reference_schedule,
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"match non placé : {request.match_id}"
+        ) from exc
+
+
+@router.put(
+    "/schedules/{job_id}/schedule",
+    tags=["plannings"],
+    response_model=JobView,
+    summary="Enregistrer un planning retouché à la main",
+    description="Remplace le planning d'une génération réussie (glisser-déposer d'un match, "
+    "échange…). Le planning est revérifié : s'il viole une contrainte dure, il est refusé "
+    "(422, avec les violations) et rien n'est modifié. Sinon le score, le diff de "
+    "re-planification et `manual_edits` sont mis à jour dans l'historique.",
+    responses={
+        **_NOT_FOUND,
+        409: {"description": "La génération n'a pas (encore) produit de planning."},
+        422: {"model": ScheduleEditRejected, "description": "Planning invalide."},
+    },
+)
+def edit_schedule(job_id: str, edit: ScheduleEdit, jobs: Jobs) -> Response | JobView:
+    try:
+        result = jobs.edit(job_id, edit.schedule)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "job inconnu")
+    if isinstance(result, list):
+        rejected = ScheduleEditRejected(
+            detail="ce planning ne respecte pas toutes les contraintes dures",
+            violations=result,
+        )
+        return Response(
+            rejected.model_dump_json(),
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            media_type="application/json",
+        )
+    return result
 
 
 @router.get(

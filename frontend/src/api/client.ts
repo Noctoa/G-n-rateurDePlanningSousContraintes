@@ -159,7 +159,46 @@ export interface JobView {
   /** Re-planification : planning précédent, et ce qui a changé par rapport à lui. */
   reference_schedule?: Schedule | null
   changes?: ScheduleChanges | null
+  /** Déplacements faits à la main depuis la génération. */
+  manual_edits?: number
   error: string | null
+}
+
+// --- Explicabilité : pourquoi ce match est ici (#17) -------------------------------------
+
+export interface Reason {
+  constraint: HardConstraintId | null
+  /** Une ligne, avec des noms (pas d'identifiants). */
+  message: string
+}
+
+export interface ScoreDelta {
+  id: SoftConstraintId
+  name: string
+  /** Négatif = mieux. */
+  delta: number
+}
+
+export interface CellOption {
+  slot_id: string
+  field_id: string
+  status: 'current' | 'allowed' | 'forbidden'
+  /** Case occupée : les deux matchs échangeraient leurs places. */
+  swap_with: string | null
+  reasons: Reason[]
+  score_delta: number | null
+  score_details: ScoreDelta[]
+}
+
+export interface MatchExplanation {
+  match_id: string
+  current: Assignment
+  score: number
+  summary: string
+  allowed: number
+  forbidden: number
+  forbidden_by: Partial<Record<HardConstraintId, number>>
+  options: CellOption[]
 }
 
 export interface MatchChange {
@@ -340,6 +379,31 @@ export const api = {
     }),
 
   /** Vérifie et note un planning quelconque (généré, importé, modifié à la main). */
+  explainMatch: (
+    tournament: Tournament,
+    schedule: Schedule,
+    matchId: string,
+    referenceSchedule?: Schedule | null,
+    signal?: AbortSignal,
+  ) =>
+    request<MatchExplanation>('/schedules/explain', {
+      method: 'POST',
+      body: JSON.stringify({
+        tournament,
+        schedule,
+        match_id: matchId,
+        reference_schedule: referenceSchedule,
+      }),
+      signal,
+    }),
+
+  /** Enregistre un planning retouché à la main (revérifié par le serveur). */
+  editSchedule: (jobId: string, schedule: Schedule) =>
+    request<JobView>(`/schedules/${jobId}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify({ schedule }),
+    }),
+
   scoreSchedule: (
     tournament: Tournament,
     schedule: Schedule,

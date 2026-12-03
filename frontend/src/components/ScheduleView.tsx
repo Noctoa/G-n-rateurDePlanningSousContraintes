@@ -1,6 +1,15 @@
 // Visualisation du planning généré : grille créneaux × terrains, vue par équipe, exports.
-import { useState } from 'react'
-import type { JobView, MatchChange, Tournament } from '../api/client.ts'
+import { useEffect, useState, type DragEvent } from 'react'
+import {
+  api,
+  type CellOption,
+  type JobView,
+  type MatchChange,
+  type MatchExplanation,
+  type Schedule,
+  type Tournament,
+} from '../api/client.ts'
+import { applyOption, cellKey, formatDelta } from '../lib/explain.ts'
 import { download, slug } from '../lib/download.ts'
 import { formatDay } from '../lib/format.ts'
 import {
@@ -24,6 +33,7 @@ import {
 import { findSlot, slotGrid } from '../lib/tournament.ts'
 import { ScorePanel, type ComparableSchedule } from './ScorePanel.tsx'
 import { ConflictCard } from './ValidationPanel.tsx'
+import { WhyPanel } from './WhyPanel.tsx'
 
 const POOL_COLORS = 6
 
@@ -111,6 +121,11 @@ function MatchCard({
   change,
   before,
   replan,
+  explaining = false,
+  onExplain,
+  draggable = false,
+  onDragStart,
+  onDragEnd,
 }: {
   placed: PlacedMatch
   pool: number | undefined
@@ -123,6 +138,12 @@ function MatchCard({
   /** Ancienne place, lisible (« Sam. 10:00 · Terrain 1 »). */
   before?: string
   replan?: ReplanControls
+  /** Le panneau « Pourquoi ? » explique ce match. */
+  explaining?: boolean
+  onExplain?: () => void
+  draggable?: boolean
+  onDragStart?: (e: DragEvent) => void
+  onDragEnd?: () => void
 }) {
   const { match } = placed
   const focus = selected !== '' && involves(placed, selected)
@@ -143,46 +164,70 @@ function MatchCard({
     locked && 'locked',
     closing && 'closing',
     change && 'moved',
+    explaining && 'explaining',
+    draggable && 'draggable',
   ]
   return (
     <div
       className={classes.filter(Boolean).join(' ')}
       data-pool={pool === undefined ? undefined : pool % POOL_COLORS}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      title={draggable ? 'Glissez ce match vers une case verte pour le déplacer' : undefined}
     >
-      {replan && (
+      {(replan || onExplain) && (
         <span className="card-actions">
-          <button
-            className={`card-action${locked ? ' active' : ''}`}
-            aria-pressed={locked}
-            title={
-              locked
-                ? 'Déverrouiller : ce match pourra être déplacé à la prochaine génération'
-                : 'Verrouiller ce match ici : il ne bougera pas à la prochaine génération'
-            }
-            onClick={() =>
-              replan.onDraftChange(toggleLock(replan.draft, match, placed.slot.id, placed.fieldId))
-            }
-          >
-            {locked ? '🔒' : '🔓'}
-            <span className="visually-hidden">{locked ? 'Déverrouiller' : 'Verrouiller'}</span>
-          </button>
-          <button
-            className={`card-action${closing ? ' active danger' : ''}`}
-            aria-pressed={closing}
-            title={
-              closing
-                ? 'Rouvrir ce terrain à ce créneau'
-                : 'Fermer ce terrain à ce créneau (panne, intempérie…) : le match sera déplacé'
-            }
-            onClick={() =>
-              replan.onDraftChange(toggleFieldClosed(replan.draft, placed.fieldId, placed.slot.id))
-            }
-          >
-            ✕
-            <span className="visually-hidden">
-              {closing ? 'Rouvrir le terrain' : 'Fermer le terrain'}
-            </span>
-          </button>
+          {onExplain && (
+            <button
+              className={`card-action${explaining ? ' active' : ''}`}
+              aria-pressed={explaining}
+              title="Pourquoi ce match est-il ici ? Voir chaque autre case possible"
+              onClick={onExplain}
+            >
+              ?<span className="visually-hidden">Pourquoi ce match est ici</span>
+            </button>
+          )}
+          {replan && (
+            <>
+              <button
+                className={`card-action${locked ? ' active' : ''}`}
+                aria-pressed={locked}
+                title={
+                  locked
+                    ? 'Déverrouiller : ce match pourra être déplacé à la prochaine génération'
+                    : 'Verrouiller ce match ici : il ne bougera pas à la prochaine génération'
+                }
+                onClick={() =>
+                  replan.onDraftChange(
+                    toggleLock(replan.draft, match, placed.slot.id, placed.fieldId),
+                  )
+                }
+              >
+                {locked ? '🔒' : '🔓'}
+                <span className="visually-hidden">{locked ? 'Déverrouiller' : 'Verrouiller'}</span>
+              </button>
+              <button
+                className={`card-action${closing ? ' active danger' : ''}`}
+                aria-pressed={closing}
+                title={
+                  closing
+                    ? 'Rouvrir ce terrain à ce créneau'
+                    : 'Fermer ce terrain à ce créneau (panne, intempérie…) : le match sera déplacé'
+                }
+                onClick={() =>
+                  replan.onDraftChange(
+                    toggleFieldClosed(replan.draft, placed.fieldId, placed.slot.id),
+                  )
+                }
+              >
+                ✕
+                <span className="visually-hidden">
+                  {closing ? 'Rouvrir le terrain' : 'Fermer le terrain'}
+                </span>
+              </button>
+            </>
+          )}
         </span>
       )}
       {team(match.home, placed.homeName)}
@@ -353,6 +398,8 @@ export function ScheduleView({
   tournament,
   others = [],
   replan,
+  onEdit,
+  onUndo,
 }: {
   job: JobView
   tournament: Tournament
@@ -360,11 +407,135 @@ export function ScheduleView({
   others?: ComparableSchedule[]
   /** Absent : grille en lecture seule (pas de verrouillage ni de fermeture de terrain). */
   replan?: ReplanControls
+  /** Déplacement manuel : enregistre le planning retouché (absent = lecture seule). */
+  onEdit?: (schedule: Schedule) => Promise<void>
+  /** Annule le dernier déplacement manuel (absent = rien à annuler). */
+  onUndo?: () => Promise<void>
 }) {
   const [selected, setSelected] = useState('')
+  const [explainId, setExplainId] = useState<string | null>(null)
+  const [explained, setExplained] = useState<{
+    key: string
+    explanation: MatchExplanation | null
+    error: string | null
+  } | null>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [moveError, setMoveError] = useState<string | null>(null)
+
+  // Explication du match choisi, recalculée si le planning change (après un déplacement).
+  const explainKey =
+    explainId && job.schedule ? `${explainId}|${JSON.stringify(job.schedule)}` : null
+  useEffect(() => {
+    if (!explainKey || !explainId || !job.schedule) return
+    const controller = new AbortController()
+    api
+      .explainMatch(tournament, job.schedule, explainId, job.reference_schedule, controller.signal)
+      .then((explanation) => setExplained({ key: explainKey, explanation, error: null }))
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted)
+          setExplained({
+            key: explainKey,
+            explanation: null,
+            error: e instanceof Error ? e.message : String(e),
+          })
+      })
+    return () => controller.abort()
+  }, [explainKey, explainId, job.schedule, job.reference_schedule, tournament])
+
   if (!job.schedule) return <NoSchedule job={job} />
+  const schedule = job.schedule
+  const explainedNow = explained?.key === explainKey ? explained : null
+  const explanation = explainedNow?.explanation ?? null
+  const options = new Map(
+    (explanation?.options ?? []).map((o) => [cellKey(o.slot_id, o.field_id), o]),
+  )
+  const locks = (tournament.locked_matches ?? []).length > 0
+
+  async function run(action: () => Promise<void>) {
+    setMoving(true)
+    setMoveError(null)
+    try {
+      await action()
+    } catch (e: unknown) {
+      setMoveError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setMoving(false)
+    }
+  }
+  function move(option: CellOption) {
+    if (onEdit && explainId) {
+      const edit = onEdit
+      const id = explainId
+      void run(() => edit(applyOption(schedule, id, option)))
+    }
+  }
+  const allowedAt = (key: string) => {
+    const o = options.get(key)
+    return o?.status === 'allowed' && dragging === explanation?.match_id ? o : undefined
+  }
+  const dropProps = (key: string) =>
+    onEdit && dragging
+      ? {
+          onDragOver: (e: DragEvent) => {
+            if (!allowedAt(key)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            if (dropTarget !== key) setDropTarget(key)
+          },
+          onDragLeave: () => setDropTarget((t) => (t === key ? null : t)),
+          onDrop: (e: DragEvent) => {
+            const o = allowedAt(key)
+            e.preventDefault()
+            setDragging(null)
+            setDropTarget(null)
+            if (o) move(o)
+          },
+        }
+      : {}
+  const cellClass = (key: string, base?: string) => {
+    const o = options.get(key)
+    return [base, o && `why-${o.status}`, dropTarget === key && 'drop-target']
+      .filter(Boolean)
+      .join(' ')
+  }
+  const cellHint = (key: string) => {
+    const o = options.get(key)
+    if (!o) return undefined
+    if (o.status === 'forbidden') return o.reasons.map((r) => r.message).join('\n')
+    if (o.status === 'allowed')
+      return `Autorisé${o.swap_with ? ' (échange)' : ''} : score ${formatDelta(o.score_delta ?? 0)}`
+    return 'Place actuelle'
+  }
+  const badge = (key: string) => {
+    const o = options.get(key)
+    if (o?.status !== 'allowed') return null
+    const delta = o.score_delta ?? 0
+    const label = `${o.swap_with ? 'Échanger' : 'Déplacer ici'} (${formatDelta(delta)})`
+    return onEdit ? (
+      <button
+        className={`cell-move ${delta < 0 ? 'better' : delta > 0 ? 'worse' : 'same'}`}
+        disabled={moving}
+        title={`${label} : score ${delta <= 0 ? 'inchangé ou meilleur' : 'moins bon'}`}
+        onClick={() => move(o)}
+      >
+        {formatDelta(delta)}
+        <span className="visually-hidden">{label}</span>
+      </button>
+    ) : (
+      <span className={`cell-move ${delta < 0 ? 'better' : delta > 0 ? 'worse' : 'same'}`}>
+        {formatDelta(delta)}
+      </span>
+    )
+  }
 
   const rows = placedMatches(job, tournament)
+  const rowById = new Map(rows.map((p) => [p.match.id, p]))
+  const labelOf = (id: string) => {
+    const p = rowById.get(id)
+    return p ? `${p.homeName} – ${p.awayName}` : id
+  }
   const pools = poolIndex(tournament)
   const { days, times } = slotGrid(tournament)
   const byCell = new Map(rows.map((p) => [`${p.slot.id}|${p.fieldId}`, p]))
@@ -390,7 +561,7 @@ export function ScheduleView({
   }
 
   return (
-    <div className="schedule">
+    <div className={`schedule${explainId ? ' with-why' : ''}`}>
       <dl className="stats">
         <Stat label="Matchs placés" value={`${rows.length} / ${job.matches.length}`} />
         <Stat label="Créneaux utilisés" value={`${usedSlots} / ${tournament.slots.length}`} />
@@ -473,6 +644,26 @@ export function ScheduleView({
 
       <ScorePanel job={job} others={others} fileBase={slug(tournament.name)} />
 
+      {(job.manual_edits ?? 0) > 0 && (
+        <p className="edit-bar small">
+          Planning retouché à la main ({job.manual_edits} modification
+          {(job.manual_edits ?? 0) > 1 ? 's' : ''}), revérifié et enregistré.
+          {onUndo && (
+            <button disabled={moving} onClick={() => void run(onUndo)}>
+              Annuler le dernier déplacement
+            </button>
+          )}
+        </p>
+      )}
+      {moveError && <p className="errors">Déplacement refusé : {moveError}</p>}
+      {!explainId && (
+        <p className="muted small">
+          Cliquez sur <b>?</b> d’un match pour voir pourquoi il est à cette place
+          {onEdit ? ', ou glissez-le vers une autre case' : ''}.
+          {locks && ' Les matchs verrouillés ne se déplacent pas.'}
+        </p>
+      )}
+
       <p className="mobile-grid-hint muted small">
         Faites défiler la grille horizontalement pour voir tous les terrains.
       </p>
@@ -499,11 +690,38 @@ export function ScheduleView({
                       <th>{time}</th>
                       {tournament.fields.map((f) => {
                         const placed = byCell.get(`${slot.id}|${f.id}`)
+                        const key = cellKey(slot.id, f.id)
                         if (placed) {
                           const change = changes.get(placed.match.id)
+                          const id = placed.match.id
+                          const movable =
+                            !!onEdit && findLock(tournament, placed.match) === undefined && !moving
                           return (
-                            <td key={f.id}>
+                            <td
+                              key={f.id}
+                              className={cellClass(key)}
+                              title={cellHint(key)}
+                              {...dropProps(key)}
+                            >
+                              {badge(key)}
                               <MatchCard
+                                explaining={explainId === id}
+                                onExplain={() => {
+                                  setMoveError(null)
+                                  setExplainId(explainId === id ? null : id)
+                                }}
+                                draggable={movable}
+                                onDragStart={(e) => {
+                                  e.dataTransfer.setData('text/plain', id)
+                                  e.dataTransfer.effectAllowed = 'move'
+                                  setMoveError(null)
+                                  setExplainId(id)
+                                  setDragging(id)
+                                }}
+                                onDragEnd={() => {
+                                  setDragging(null)
+                                  setDropTarget(null)
+                                }}
                                 placed={placed}
                                 pool={placed.match.pool ? pools.get(placed.match.pool) : undefined}
                                 selected={current}
@@ -523,7 +741,13 @@ export function ScheduleView({
                         }
                         const closed = isFieldClosed(live, f.id, slot.id)
                         return (
-                          <td key={f.id} className={closed ? 'closed' : 'free'}>
+                          <td
+                            key={f.id}
+                            className={cellClass(key, closed ? 'closed' : 'free')}
+                            title={cellHint(key)}
+                            {...dropProps(key)}
+                          >
+                            {badge(key)}
                             {closed ? 'terrain fermé' : ''}
                             {replan && (
                               <button
@@ -553,6 +777,19 @@ export function ScheduleView({
           </div>
         </div>
       ))}
+      {explainId && (
+        <WhyPanel
+          title={labelOf(explainId)}
+          explanation={explanation}
+          loading={!explainedNow}
+          error={explainedNow?.error ?? null}
+          describe={describe}
+          labelOf={labelOf}
+          onMove={onEdit ? move : undefined}
+          moving={moving}
+          onClose={() => setExplainId(null)}
+        />
+      )}
       {job.stats && (
         <details className="technical-details">
           <summary>Détails du calcul</summary>

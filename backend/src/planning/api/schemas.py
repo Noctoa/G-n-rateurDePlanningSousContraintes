@@ -85,6 +85,24 @@ class ScoreResponse(BaseModel):
     score: ScoreReport
 
 
+class ExplainRequest(BaseModel):
+    tournament: Tournament
+    schedule: Schedule
+    match_id: str = Field(description="Match à expliquer (doit être placé dans `schedule`).")
+    reference_schedule: Schedule | None = Field(
+        default=None, description="Planning précédent, pour que les deltas incluent S6."
+    )
+
+
+class ScheduleEdit(BaseModel):
+    schedule: Schedule = Field(description="Planning complet après le déplacement manuel.")
+
+
+class ScheduleEditRejected(BaseModel):
+    detail: str
+    violations: list[Violation]
+
+
 class ScheduleRequest(BaseModel):
     tournament: Tournament
     tournament_id: str | None = Field(
@@ -216,6 +234,9 @@ class JobView(BaseModel):
     )
     optimization: OptimizationView | None = Field(
         default=None, description="Présent si le recuit simulé a tourné."
+    )
+    manual_edits: int = Field(
+        default=0, description="Déplacements faits à la main depuis la génération."
     )
     error: str | None = None
 

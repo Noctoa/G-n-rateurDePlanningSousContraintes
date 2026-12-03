@@ -27,6 +27,10 @@ Flux typique côté front :
 3. `GET /api/schedules/{job_id}` toutes les ~300 ms jusqu'à un statut final ;
 4. `DELETE /api/schedules/{job_id}` si l'utilisateur annule.
 
+Explicabilité : `POST /api/schedules/explain` détaille, pour un match, chaque case
+alternative (contrainte qui l'interdit, ou delta de score). `PUT /api/schedules/{job_id}/schedule`
+enregistre un planning retouché à la main après l'avoir revérifié.
+
 Re-planification : renvoyer `POST /api/schedules` avec le tournoi modifié (`locked_matches`,
 indisponibilités) et `reference_schedule` (le planning précédent). Le résultat déplace le
 moins de matchs possible et détaille les changements dans `changes`.

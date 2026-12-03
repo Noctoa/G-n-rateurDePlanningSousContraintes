@@ -81,6 +81,11 @@ function App() {
   const [backendError, setBackendError] = useState<string | null>(null)
   const [job, setJob] = useState<JobView | null>(null)
   const [jobTournament, setJobTournament] = useState<Tournament | null>(null)
+  /** Plannings d'avant chaque déplacement manuel, pour « Annuler » (par génération). */
+  const [undoStack, setUndoStack] = useState<{ jobId: string; schedules: Schedule[] }>({
+    jobId: '',
+    schedules: [],
+  })
   const [timeout, setTimeoutSeconds] = useState(10)
   const [optimization, setOptimizationSeconds] = useState(3)
   const [selection, setSelection] = useState<Selection | null>(loadSelection)
@@ -290,6 +295,23 @@ function App() {
       })
     }
   }
+
+  /** Déplacement manuel (glisser-déposer) : le serveur revérifie puis enregistre. */
+  async function editSchedule(schedule: Schedule, undoing = false) {
+    if (!job?.schedule) return
+    const before = job.schedule
+    const view = await api.editSchedule(job.job_id, schedule)
+    setJob(view)
+    setUndoStack((stack) => {
+      const schedules = stack.jobId === view.job_id ? stack.schedules : []
+      return {
+        jobId: view.job_id,
+        schedules: undoing ? schedules.slice(0, -1) : [...schedules, before],
+      }
+    })
+    setLibraryVersion((value) => value + 1)
+  }
+  const undoable = job && undoStack.jobId === job.job_id ? undoStack.schedules : []
 
   /** `reference` : re-planification, en partant de ce planning (déplacer le moins possible). */
   async function generate(timeoutSeconds = timeout, reference?: Schedule) {
@@ -728,6 +750,12 @@ function App() {
                   key={job.job_id}
                   job={job}
                   tournament={jobTournament}
+                  onEdit={busy ? undefined : (schedule) => editSchedule(schedule)}
+                  onUndo={
+                    undoable.length > 0 && !busy
+                      ? () => editSchedule(undoable[undoable.length - 1], true)
+                      : undefined
+                  }
                   replan={
                     job.schedule
                       ? {

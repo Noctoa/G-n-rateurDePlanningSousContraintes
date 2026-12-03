@@ -88,6 +88,29 @@ Côté API, `POST /api/schedules` accepte un `reference_schedule`. La réponse c
 `changes`, le diff, et le score tient compte de S6. Les verrous sont décrits dans le tournoi,
 sous `locked_matches` (voir [`docs/constraints.md`](docs/constraints.md), H10 et S6).
 
+### Comprendre et retoucher le planning
+
+Le bouton **?** d'un match ouvre le panneau « Pourquoi ce match est ici ? ». Le match y est
+essayé dans chaque case de la grille : déplacement si la case est libre, échange avec
+l'occupant sinon.
+- **Cases interdites** (hachurées en rouge) : la contrainte dure qui bloque, en une ligne.
+  Par exemple « Lions joue déjà Lions – Loups à cet horaire » ou « Aigles n'aurait que 0 min
+  de repos avec… ».
+- **Cases autorisées** (en vert) : le delta de score souple, détaillé par contrainte.
+
+Une phrase résume la situation : seule place possible, place optimale, ou meilleure place
+existante.
+
+Pour déplacer le match, on le glisse vers une case verte, ou on clique sur « Déplacer ici »
+(ou « Échanger »). Le serveur revérifie le planning, recalcule le score et enregistre le
+résultat dans l'historique. « Annuler le dernier déplacement » revient en arrière.
+
+Le verdict vient du vérificateur indépendant, pas du solveur. Une propriété Hypothesis
+vérifie qu'une case dite autorisée donne toujours un planning valide et qu'une case dite
+interdite donne toujours un planning invalide. Elle vérifie aussi que le delta annoncé est
+exact. Côté API, ce sont `POST /api/schedules/explain` et `PUT /api/schedules/{job_id}/schedule`.
+Le second refuse (422, avec les violations) un planning qui viole une contrainte dure.
+
 ### Sauvegarde et historique
 
 Dans **Mes tournois**, enregistrez le formulaire ou ouvrez un tournoi existant. Générer un

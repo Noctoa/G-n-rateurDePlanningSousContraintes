@@ -1616,3 +1616,197 @@ button.active-button {
     font-size: 22px;
   }
 }
+
+/* --- Explicabilité et déplacement manuel (#17) -------------------------------------- */
+
+.day-grid td {
+  position: relative;
+}
+.match-card.draggable {
+  cursor: grab;
+}
+.match-card.draggable:active {
+  cursor: grabbing;
+}
+.match-card.explaining {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.day-grid td.why-allowed {
+  background: var(--ok-bg);
+  outline: 2px solid color-mix(in srgb, var(--ok) 55%, transparent);
+  outline-offset: -1px;
+}
+.day-grid td.why-allowed .match-card {
+  opacity: 0.85;
+}
+.day-grid td.why-forbidden {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--danger-bg),
+    var(--danger-bg) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+}
+.day-grid td.why-forbidden .match-card {
+  opacity: 0.55;
+}
+.day-grid td.drop-target {
+  outline: 3px solid var(--ok);
+}
+.cell-move {
+  position: absolute;
+  z-index: 1;
+  bottom: 0.3rem;
+  right: 0.3rem;
+  min-width: 2.4rem;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  border: 1px solid var(--ok);
+  background: var(--surface);
+  color: var(--ok);
+}
+button.cell-move:hover:not(:disabled) {
+  background: var(--ok);
+  color: var(--surface);
+}
+.cell-move.worse {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+button.cell-move.worse:hover:not(:disabled) {
+  background: var(--warn);
+}
+.delta-badge {
+  display: inline-block;
+  min-width: 2.6rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.delta-badge.better,
+.delta-badge.same {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.delta-badge.worse {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* Panneau « Pourquoi ? » : bandeau en bas d'écran, la grille colorée reste visible. */
+.schedule.with-why {
+  padding-bottom: min(46vh, 26rem);
+}
+.why-panel {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(60rem, 100vw);
+  max-height: min(44vh, 25rem);
+  overflow-y: auto;
+  padding: 0.9rem 1.1rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.14);
+}
+.why-panel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.why-panel h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.why-panel h4 {
+  display: inline;
+  margin: 0;
+  font-size: 0.9rem;
+}
+.why-panel header p {
+  margin: 0;
+}
+.why-summary {
+  margin: 0.5rem 0;
+  font-weight: 600;
+}
+.why-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.legend-swatch {
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 3px;
+  vertical-align: -0.1rem;
+  border: 1px solid var(--border);
+}
+.legend-swatch.allowed {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+}
+.legend-swatch.forbidden {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+.why-list {
+  margin: 0.4rem 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.why-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+.why-list li:last-child {
+  border-bottom: none;
+}
+.why-line {
+  flex: 1;
+  min-width: 0;
+}
+.why-list button {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.why-forbidden summary {
+  cursor: pointer;
+}
+.edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--pref-bg);
+  color: var(--pref);
+}
+.edit-bar button {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+}

@@ -29,6 +29,7 @@ from planning.solver.guided import solve_guided
 from tests.conftest import MEDIUM_EXAMPLES
 from tests.strategies import brute_force, generator_params, tiny_tournaments
 from tests.test_diagnosis import _triangle
+from tests.test_explain import _assert_agrees_with_checker_and_score
 
 ENGINES = [
     SearchOptions(),
@@ -133,6 +134,22 @@ def test_replanning_from_a_still_valid_schedule_changes_nothing(
     assert to_schedule(report.result.assignment) == to_schedule(
         {a.match_id: (a.slot_id, a.field_id) for a in reference.assignments}
     )
+
+
+@given(tiny_tournaments(), st.randoms(use_true_random=False))
+def test_explanation_never_contradicts_the_checker(
+    tournament: Tournament, rng: random.Random
+) -> None:
+    """« Pourquoi ce match est ici » : chaque case dite autorisée donne un planning valide au
+    sens du checker, chaque case dite interdite un planning invalide, et le delta annoncé est
+    exactement l'écart de score."""
+    _describe(tournament)
+    matches = generate_matches(tournament)
+    schedule = brute_force(tournament, matches)
+    if schedule is None or not schedule.assignments:
+        return
+    match_id = rng.choice(schedule.assignments).match_id
+    _assert_agrees_with_checker_and_score(tournament, schedule, match_id)
 
 
 # --- Tournois moyens (générateur des benchmarks) : pas d'oracle, mais le checker ----------

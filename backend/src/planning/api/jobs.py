@@ -26,7 +26,7 @@ from planning.api.schemas import (
     OptimizationView,
     SearchStats,
 )
-from planning.checker import validate
+from planning.checker import Violation, validate
 from planning.diagnosis import Feasibility
 from planning.domain.fixtures import generate_matches
 from planning.domain.models import Schedule, Tournament
@@ -177,6 +177,34 @@ class JobManager:
     def view(self, job_id: str) -> JobView | None:
         # Lire l'état persisté garantit que « terminé » implique « sauvegardé ».
         return self._store.get_schedule(job_id)
+
+    def edit(self, job_id: str, schedule: Schedule) -> JobView | list[Violation] | None:
+        """Remplace le planning d'une génération réussie par une version retouchée à la main.
+
+        Renvoie la vue mise à jour, les violations si le planning est invalide (rien n'est
+        enregistré), ou `None` si le job n'existe pas. `ValueError` si le job n'a pas de
+        planning (pas encore fini, ou sans solution).
+        """
+        with self._lock:
+            saved = self._store.get_schedule(job_id)
+            if saved is None:
+                return None
+            if saved.status is not JobStatus.SOLVED or saved.schedule is None:
+                raise ValueError("seul un planning généré avec succès peut être retouché")
+            violations = validate(saved.tournament, schedule, saved.matches)
+            if violations:
+                return violations
+            view = JobView.model_validate(
+                saved.model_dump(exclude={"tournament", "solver_parameters"})
+            )
+            view.schedule = schedule
+            view.violations = []
+            view.score = score(saved.tournament, schedule, saved.matches, saved.reference_schedule)
+            if saved.reference_schedule is not None:
+                view.changes = diff_schedules(saved.reference_schedule, schedule, saved.matches)
+            view.manual_edits += 1
+            self._store.update_schedule(view)
+            return view
 
     def cancel(self, job_id: str) -> Job | None:
         job = self.get(job_id)
