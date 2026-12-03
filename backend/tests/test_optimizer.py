@@ -99,7 +99,10 @@ def test_stop_reasons() -> None:
 
 def test_planner_optimizes_and_reports() -> None:
     tournament = load_tournament(DATASETS / "large.json")
-    report = plan(tournament, optimization_seconds=1.0)
+    # Budget en itérations (pas en secondes) : le résultat ne dépend pas de la vitesse de la
+    # machine, ni du ralentissement dû à la mesure de couverture.
+    options = AnnealingOptions(max_iterations=50_000, stagnation_iterations=None, seed=0)
+    report = plan(tournament, optimization_seconds=120, annealing=options)
     assert report.optimization is not None and report.result is not None
     assert report.result.assignment == report.optimization.assignment
     final = to_schedule(report.result.assignment)

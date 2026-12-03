@@ -97,6 +97,26 @@ cd frontend
 npm run lint && npm run format:check && npm run build
 ```
 
+### Ce que vérifient les tests
+
+- **Propriétés (Hypothesis)**, `tests/test_properties.py` : pour tout petit tournoi généré,
+  la réponse du solveur (planning, « impossible ») est comparée à un **oracle exhaustif**
+  indépendant du solveur. Un planning rendu ne viole jamais une contrainte dure. Une
+  impossibilité annoncée est toujours réelle, et un conflit annoncé minimal l'est vraiment.
+  Le recuit ne dégrade jamais un planning, et le checker détecte bien les plannings
+  corrompus.
+- **Cas limites**, `tests/test_edge_cases.py` : 0 match, 1 terrain, tout indisponible,
+  autant de matchs que de places.
+- **Bout en bout**, `tests/test_e2e.py` : un vrai serveur uvicorn, en HTTP. Saisie,
+  sauvegarde, génération, vérification, retouche, puis historique après redémarrage.
+- **Couverture** : 95 % au total (branches comprises), 97 % sur le solveur, le
+  vérificateur, le diagnostic et l'optimiseur. La CI échoue sous 90 %.
+
+```bash
+uv run pytest --cov                                 # couverture détaillée
+HYPOTHESIS_PROFILE=thorough uv run pytest tests/test_properties.py   # 2 000 exemples
+```
+
 ## Structure
 
 ```

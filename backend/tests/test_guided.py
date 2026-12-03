@@ -75,10 +75,15 @@ def test_api_solves_the_edited_medium_tournament(hours: tuple[str, ...]) -> None
         data = tournament.model_dump(mode="json", by_alias=True)
         # La validation de la saisie n'est pas une résolution : les deux routes sont vérifiées.
         assert client.post("/api/tournaments/validate", json=data).json()["valid"] is True
-        created = client.post("/api/schedules", json={"tournament": data, "timeout_seconds": 2})
+        # Délais larges : le test vérifie la résolution, pas la vitesse (la CI mesure la
+        # couverture, ce qui ralentit nettement Python).
+        created = client.post(
+            "/api/schedules",
+            json={"tournament": data, "timeout_seconds": 20, "optimization_seconds": 0},
+        )
         assert created.status_code == 202
         job_id = created.json()["job_id"]
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             result = client.get(f"/api/schedules/{job_id}").json()
             if result["status"] not in {"pending", "running"}:

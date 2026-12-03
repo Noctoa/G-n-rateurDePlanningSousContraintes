@@ -21,7 +21,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest
+      - name: Tests + couverture (Hypothesis en profil « ci » : 300 exemples par propriété)
+        run: uv run pytest --cov --cov-report=term-missing
+        env:
+          HYPOTHESIS_PROFILE: ci
+      - name: Couverture du solveur et du vérificateur ≥ 90 %
+        run: >-
+          uv run coverage report --fail-under=90
+          --include="src/planning/solver/*,src/planning/checker.py,src/planning/diagnosis.py,src/planning/planner.py,src/planning/optimizer/*,src/planning/constraints/*"
 
   frontend:
     name: Frontend (lint + format + build)

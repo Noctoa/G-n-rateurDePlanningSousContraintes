@@ -73,9 +73,25 @@ def test_generator_cli_writes_a_loadable_tournament(tmp_path: Path) -> None:
 
 
 def test_bench_cli_writes_csv_and_markdown_and_can_replay(tmp_path: Path) -> None:
-    args = ["--sweep", "teams", "6", "8", "--seeds", "2", "--timeout", "5",
-            "--variants", "guidé", "chronologique", "--anneal-iterations", "500",
-            "--out", str(tmp_path), "--name", "t"]  # fmt: skip
+    args = [
+        "--sweep",
+        "teams",
+        "6",
+        "8",
+        "--seeds",
+        "2",
+        "--timeout",
+        "5",
+        "--variants",
+        "guidé",
+        "chronologique",
+        "--anneal-iterations",
+        "500",
+        "--out",
+        str(tmp_path),
+        "--name",
+        "t",
+    ]
     assert bench_main(args) == 0
     runs = read_csv(tmp_path / "t.csv")
     assert len(runs) == 2 * 2 * 2
