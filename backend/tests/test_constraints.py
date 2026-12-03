@@ -139,6 +139,14 @@ CASES = [
         invalid={("A", "B"): ("S2", "F1")},
         expected_in_message="est verrouillé au créneau S2 sur le terrain F2",
     ),
+    Case(
+        H.PRECEDENCE,
+        # Finale entre les 2 premiers de la poule : ses équipes sont encore des marqueurs.
+        _tournament(knockout={"qualifiers_per_pool": 2}, rules={"min_rest_minutes": 60}),
+        valid={("A", "B"): ("S1", "F1"), ("?KO-F-1", "?KO-F-2"): ("S3", "F1")},
+        invalid={("A", "B"): ("S1", "F1"), ("?KO-F-1", "?KO-F-2"): ("S2", "F1")},
+        expected_in_message="commence au créneau S2, 0 min seulement après",
+    ),
 ]
 
 
@@ -240,7 +248,7 @@ def test_hand_built_schedule_with_many_violations_reports_them_all() -> None:
     }
     matches, schedule = _schedule(t, placement)
     found = {v.constraint for v in validate(t, schedule, matches)}
-    assert found == set(H) - {H.SLOT_QUOTA_MIN}
+    assert found == set(H) - {H.SLOT_QUOTA_MIN, H.PRECEDENCE}  # pas de phase finale ici
 
 
 # --- Le vérificateur et le solveur sont d'accord ----------------------------------------

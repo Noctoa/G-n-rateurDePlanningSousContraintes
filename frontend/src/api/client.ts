@@ -51,6 +51,21 @@ export interface LockedMatch {
   field_id?: string | null
 }
 
+/** Phase finale à élimination directe après les poules (#19). */
+export interface Knockout {
+  /** Qualifiés par poule ; le total doit être 2, 4, 8, 16… */
+  qualifiers_per_pool: number
+  /** Petite finale entre les perdants des demi-finales. */
+  third_place?: boolean
+}
+
+/** Score d'un match joué. En phase finale, pas de nul (tirs au but compris). */
+export interface MatchResult {
+  match_id: string
+  home_score: number
+  away_score: number
+}
+
 export interface Tournament {
   $schema?: string
   name: string
@@ -62,21 +77,63 @@ export interface Tournament {
   incompatibilities?: Incompatibility[]
   rules?: Rules
   locked_matches?: LockedMatch[]
+  knockout?: Knockout | null
+  /** Scores saisis : ils classent les poules et remplissent le tableau final. */
+  results?: MatchResult[]
   /** Poids des contraintes souples ; les absents prennent leur valeur par défaut. */
   weights?: Partial<Record<SoftConstraintId, number>>
 }
 
 // --- Résultats --------------------------------------------------------------------------
 
-export type HardConstraintId = 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10'
+export type HardConstraintId =
+  'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8' | 'H9' | 'H10' | 'H11'
 
 export interface Match {
   id: string
+  /** En phase finale, « ?KO-F-1 » tant que l'équipe n'est pas connue. */
   home: string
   away: string
+  /** Journée de poule, ou numéro du tour en phase finale. */
   round: number
   leg: number
   pool: string | null
+  stage?: 'pool' | 'knockout'
+  /** Phase finale : « Demi-finale 1 », « Finale »… */
+  label?: string | null
+  /** Phase finale : d'où viennent les équipes (« 1er poule A », « Vainqueur Demi-finale 1 »). */
+  sources?: [string, string] | null
+  /** Matchs qui doivent être terminés avant celui-ci (H11). */
+  after?: string[]
+}
+
+export interface StandingRow {
+  team_id: string
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  goals_for: number
+  goals_against: number
+  goal_difference: number
+  points: number
+}
+
+export interface PoolStanding {
+  pool: string | null
+  /** Dans l'ordre du classement. */
+  rows: StandingRow[]
+  played: number
+  total: number
+  complete: boolean
+}
+
+/** Classements, tableau final rempli d'après les scores, et vainqueur s'il est connu. */
+export interface ResultsView {
+  standings: PoolStanding[]
+  matches: Match[]
+  results: MatchResult[]
+  champion: string | null
 }
 
 export interface Assignment {
@@ -352,6 +409,14 @@ export const api = {
   deleteTournament: (id: string) => request<void>(`/tournaments/${id}`, { method: 'DELETE' }),
 
   listSchedules: (id: string) => request<SavedSchedule[]>(`/tournaments/${id}/schedules`),
+
+  /** Classements de poule et tableau final d'après les scores saisis. */
+  results: (tournament: Tournament, signal?: AbortSignal) =>
+    request<ResultsView>('/tournaments/results', {
+      method: 'POST',
+      body: JSON.stringify(tournament),
+      signal,
+    }),
 
   validateTournament: (tournament: unknown) =>
     request<ValidationReport>('/tournaments/validate', {

@@ -1,6 +1,7 @@
 // Logique pure autour d'un planning généré : lignes placées, programme d'une équipe, exports.
 import type { JobView, Match, Slot, Tournament } from '../api/client.ts'
 import { slug } from './download.ts'
+import { sideName } from './knockout.ts'
 
 export interface PlacedMatch {
   match: Match
@@ -43,8 +44,9 @@ export function placedMatches(job: JobView, t: Tournament): PlacedMatch[] {
       slot,
       fieldId: a.field_id,
       fieldName: fieldName.get(a.field_id) ?? a.field_id,
-      homeName: teamName.get(match.home) ?? match.home,
-      awayName: teamName.get(match.away) ?? match.away,
+      // Phase finale : tant que l'équipe est inconnue, on affiche d'où elle viendra.
+      homeName: sideName(match, 0, (id) => teamName.get(id)),
+      awayName: sideName(match, 1, (id) => teamName.get(id)),
       end: addMinutes(slot.start.slice(0, 5), slot.duration_minutes),
     })
   }
@@ -120,7 +122,7 @@ export function toCsv(rows: PlacedMatch[]): string {
       p.fieldName,
       p.homeName,
       p.awayName,
-      p.match.pool,
+      p.match.label ?? p.match.pool,
       p.match.round,
       p.match.leg,
     ]

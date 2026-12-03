@@ -127,6 +127,31 @@ interdite donne toujours un planning invalide. Elle vérifie aussi que le delta 
 exact. Côté API, ce sont `POST /api/schedules/explain` et `PUT /api/schedules/{job_id}/schedule`.
 Le second refuse (422, avec les violations) un planning qui viole une contrainte dure.
 
+### Poules puis phase finale
+
+Avec `knockout` (onglet « Tournoi », section « Phase finale »), les meilleurs de chaque
+poule jouent un tableau à élimination directe : `qualifiers_per_pool` qualifiés par poule
+(2, 4, 8 ou 16 au total), tableau croisé (1A–2B, 1B–2A…), petite finale en option. Exemple :
+[`datasets/finals.json`](datasets/finals.json).
+
+- **Ordre (H11)** : un match final commence au plus tôt `min_rest_minutes` après la fin des
+  matchs dont il dépend (poules concernées, puis tour précédent).
+- **Robuste aux résultats** : tant que les équipes ne sont pas connues, les règles d'équipe
+  (indisponibilités, incompatibilités, matchs par jour) valent pour toutes les équipes qui
+  peuvent encore se qualifier. Saisir des scores ne rend jamais le planning invalide.
+- **Scores** : sous le planning, on saisit les scores. Les classements (3 points la
+  victoire, 1 le nul, puis différence de buts et buts marqués) se mettent à jour, et le
+  tableau se remplit au fil des résultats jusqu'au vainqueur. Pas de nul en phase finale.
+  Une re-planification garde les matchs joués à leur place. Côté API, c'est
+  `POST /api/tournaments/results`.
+
+Le solveur place d'abord la phase finale au plus tard, puis les poules avant elle. Si cette
+décomposition échoue, la recherche générale prend le relais. Limite connue : sur `large`
+(112 matchs de poule), réserver la fin du tournoi aux finales resserre trop les poules pour
+notre recherche, alors que CP-SAT trouve un planning en ~4 s
+(`python -m planning.cpsat`). C'est le cas « marge serrée » décrit dans
+[docs/benchmarks.md](docs/benchmarks.md).
+
 ### Sauvegarde et historique
 
 Dans **Mes tournois**, enregistrez le formulaire ou ouvrez un tournoi existant. Générer un

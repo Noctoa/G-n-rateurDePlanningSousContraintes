@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict
 
 from planning.constraints.catalog import HardConstraintId as H
 from planning.domain.fixtures import generate_matches, locked_matches
-from planning.domain.models import Match, Schedule, Slot, Tournament
+from planning.domain.models import Match, MatchStage, Schedule, Slot, Tournament
+from planning.standings import round_loads
 
 _DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -39,6 +40,8 @@ def _day(slot: Slot) -> str:
 
 
 def _match_label(m: Match) -> str:
+    if not m.resolved:
+        return f"{m.id} ({m.label})"
     return f"{m.id} ({m.home}–{m.away})"
 
 
@@ -124,13 +127,17 @@ def validate(
 
     # --- H3 / H4 : indisponibilités.
     for m, (slot, field_id) in placed.items():
-        for team_id in by_id[m].teams:
+        # Phase finale : toute équipe qui peut encore jouer le match (H3 robuste).
+        for team_id in by_id[m].possible_teams:
             if slot.id in teams[team_id].unavailable_slots:
+                certain = team_id in by_id[m].teams
                 out.append(
                     Violation(
                         constraint=H.TEAM_UNAVAILABLE,
                         message=f"{teams[team_id].name} est indisponible au créneau {slot.id}, "
-                        f"mais joue {_match_label(by_id[m])}",
+                        + ("mais joue " if certain else "mais peut jouer ")
+                        + _match_label(by_id[m])
+                        + ("" if certain else " s'il se qualifie"),
                         matches=[m],
                         slots=[slot.id],
                     )
@@ -166,7 +173,8 @@ def validate(
     # --- Par équipe : H2, H5, H6.
     games: dict[str, list[tuple[str, Slot]]] = defaultdict(list)
     for m, (slot, _) in placed.items():
-        for team_id in by_id[m].teams:
+        # Phase finale : une équipe encore inconnue n'a pas de programme à vérifier.
+        for team_id in by_id[m].known_teams:
             games[team_id].append((m, slot))
     rest = tournament.rules.min_rest_minutes
     limit = tournament.rules.max_matches_per_team_per_day
@@ -204,28 +212,73 @@ def validate(
                         )
                     )
 
-        if limit is not None:
-            per_day: dict[str, list[tuple[str, Slot]]] = defaultdict(list)
-            for m, slot in ordered:
-                per_day[_day(slot)].append((m, slot))
-            for day, day_games in per_day.items():
-                if len(day_games) > limit:
-                    out.append(
-                        Violation(
-                            constraint=H.MAX_MATCHES_PER_DAY,
-                            message=f"{name} joue {len(day_games)} matchs le {day} "
-                            f"(maximum {limit})",
-                            matches=[m for m, _ in day_games],
-                            slots=[s.id for _, s in day_games],
-                        )
+    # --- H6. Phase finale : un tour compte pour 1 match chaque jour où se joue l'un des
+    # matchs de ce tour dont l'équipe est candidate (elle n'en jouera qu'un).
+    if limit is not None:
+        loads = round_loads(list(by_id.values()))
+        for team in tournament.teams:
+            pool_games: dict[str, list[tuple[str, Slot]]] = defaultdict(list)
+            for m, slot in games.get(team.id, []):
+                if by_id[m].stage is MatchStage.POOL:
+                    pool_games[_day(slot)].append((m, slot))
+            finals: dict[str, list[tuple[str, Slot]]] = defaultdict(list)
+            for round_ids in loads.get(team.id, []):
+                days_seen: set[str] = set()
+                for m in round_ids:
+                    if m in placed and _day(placed[m][0]) not in days_seen:
+                        days_seen.add(_day(placed[m][0]))
+                        finals[_day(placed[m][0])].append((m, placed[m][0]))
+            for day in sorted(pool_games.keys() | finals.keys()):
+                day_games = pool_games[day] + finals[day]
+                if len(day_games) <= limit:
+                    continue
+                n_ko = len(finals[day])
+                possible = any(team.id not in by_id[m].teams for m, _ in finals[day])
+                detail = (
+                    f" dont {n_ko} de phase finale" + (" s'il se qualifie" if possible else "")
+                    if n_ko
+                    else ""
+                )
+                out.append(
+                    Violation(
+                        constraint=H.MAX_MATCHES_PER_DAY,
+                        message=f"{team.name} {'peut jouer' if possible else 'joue'} "
+                        f"{len(day_games)} matchs le {day}{detail} (maximum {limit})",
+                        matches=[m for m, _ in day_games],
+                        slots=[s.id for _, s in day_games],
                     )
+                )
 
-    # --- H7 : équipes incompatibles.
+    # --- H11 : phase finale, après les matchs dont elle dépend (repos compris).
+    for m, (slot, _) in placed.items():
+        for before in by_id[m].after:
+            if before not in placed:
+                continue
+            first = placed[before][0]
+            gap = int((slot.starts_at - first.ends_at).total_seconds() // 60)
+            if gap < rest:
+                when = "avant la fin de" if gap < 0 else f"{gap} min seulement après"
+                out.append(
+                    Violation(
+                        constraint=H.PRECEDENCE,
+                        message=f"{_match_label(by_id[m])} commence au créneau {slot.id}, "
+                        f"{when} {_match_label(by_id[before])} ({first.id}) dont il dépend"
+                        + (f" (repos minimum {rest} min)" if rest else ""),
+                        matches=[before, m],
+                        slots=[first.id, slot.id],
+                    )
+                )
+
+    # --- H7 : équipes incompatibles (en phase finale, toutes les équipes possibles).
+    may_play: dict[str, list[tuple[str, Slot]]] = defaultdict(list)
+    for m, (slot, _) in placed.items():
+        for team_id in by_id[m].possible_teams:
+            may_play[team_id].append((m, slot))
     for inc in tournament.incompatibilities:
         team_a, team_b = inc.teams
         reason = f" ({inc.reason})" if inc.reason else ""
-        for m1, s1 in games.get(team_a, []):
-            for m2, s2 in games.get(team_b, []):
+        for m1, s1 in may_play.get(team_a, []):
+            for m2, s2 in may_play.get(team_b, []):
                 if m1 != m2 and s1.id == s2.id:
                     out.append(
                         Violation(

@@ -9,19 +9,27 @@ from planning.constraints.hard import (
     LockedPlacement,
     MaxMatchesPerDay,
     MinRest,
+    Precedence,
     SlotQuotaMax,
     SlotQuotaMin,
     SlotsUnavailable,
     TeamOneMatchPerSlot,
 )
 from planning.domain.fixtures import generate_matches, locked_matches
-from planning.domain.models import Assignment, Match, Schedule, Tournament
+from planning.domain.models import Assignment, Match, MatchStage, Schedule, Tournament
 from planning.solver.backtracking import SolveResult, solve
 from planning.solver.csp import Constraint, Problem, Value, Variable
+from planning.standings import round_loads
 
 
-def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
-    """Variables = matchs, domaine = tous les (créneau, terrain), contraintes = H1…H10."""
+def build_problem(
+    tournament: Tournament, matches: list[Match], reference: Schedule | None = None
+) -> Problem:
+    """Variables = matchs, domaine = tous les (créneau, terrain), contraintes = H1…H11.
+
+    `reference` (re-planification) : les matchs qui ont déjà un score restent à leur place
+    dans ce planning (H10) : on ne déplace pas un match déjà joué.
+    """
     slots = {s.id: s for s in tournament.slots}
     chronological = sorted(tournament.slots, key=lambda s: s.starts_at)
     all_values: list[Value] = [(s.id, f.id) for s in chronological for f in tournament.fields]
@@ -29,20 +37,24 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
     variables: list[Variable] = [m.id for m in matches]
     by_team: dict[str, list[Variable]] = {t.id: [] for t in tournament.teams}
     for m in matches:
-        for team_id in m.teams:
+        # Phase finale : seules les équipes déjà connues portent des contraintes d'équipe.
+        for team_id in m.known_teams:
             by_team[team_id].append(m.id)
 
     constraints: list[Constraint] = [FieldCapacity(variables, "un match par terrain et créneau")]
+    knockout = {m.id for m in matches if m.stage is MatchStage.KNOCKOUT}
+    loads = round_loads(matches)
 
     for team in tournament.teams:
         own = by_team[team.id]
         if len(own) > 1:
             constraints.append(TeamOneMatchPerSlot(own, f"équipe {team.id} : un match à la fois"))
-        if team.unavailable_slots and own:
+        possible = [m.id for m in matches if team.id in m.possible_teams]
+        if team.unavailable_slots and possible:
             constraints.append(
                 SlotsUnavailable(
                     H.TEAM_UNAVAILABLE,
-                    own,
+                    possible,
                     team.unavailable_slots,
                     f"équipe {team.id} indisponible",
                 )
@@ -57,9 +69,13 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
                 )
             )
         limit = tournament.rules.max_matches_per_team_per_day
-        if limit is not None and len(own) > limit:
+        rounds = loads.get(team.id, [])
+        pool_own = [v for v in own if v not in knockout]  # la phase finale compte par tour
+        if limit is not None and len(pool_own) + len(rounds) > limit:
             constraints.append(
-                MaxMatchesPerDay(own, slots, limit, f"équipe {team.id} : {limit} matchs/jour max")
+                MaxMatchesPerDay(
+                    pool_own, slots, limit, f"équipe {team.id} : {limit} matchs/jour max", rounds
+                )
             )
 
     for venue in tournament.fields:
@@ -76,9 +92,12 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
 
     for inc in tournament.incompatibilities:
         a, b = inc.teams
-        if by_team[a] and by_team[b]:
+        # Phase finale : tout match où l'équipe peut encore jouer (H7 robuste).
+        side_a = [m.id for m in matches if a in m.possible_teams]
+        side_b = [m.id for m in matches if b in m.possible_teams]
+        if side_a and side_b:
             constraints.append(
-                IncompatibleTeams(by_team[a], by_team[b], f"{a} et {b} jamais en même temps")
+                IncompatibleTeams(side_a, side_b, f"{a} et {b} jamais en même temps")
             )
 
     for slot in tournament.slots:
@@ -96,7 +115,8 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
             )
 
     by_id = {m.id: m for m in matches}
-    for match_id, lock in locked_matches(tournament, matches).items():
+    locked = locked_matches(tournament, matches)
+    for match_id, lock in locked.items():
         m = by_id[match_id]
         where = lock.slot_id + (f" / {lock.field_id}" if lock.field_id else "")
         constraints.append(
@@ -104,6 +124,36 @@ def build_problem(tournament: Tournament, matches: list[Match]) -> Problem:
                 match_id, lock.slot_id, lock.field_id, f"{m.home}–{m.away} verrouillé sur {where}"
             )
         )
+
+    played = {r.match_id for r in tournament.results}
+    for done in reference.assignments if reference else []:
+        if done.match_id in played and done.match_id in by_id and done.match_id not in locked:
+            constraints.append(
+                LockedPlacement(
+                    done.match_id,
+                    done.slot_id,
+                    done.field_id,
+                    f"{done.match_id} déjà joué à {done.slot_id}",
+                )
+            )
+
+    rest = tournament.rules.min_rest_minutes
+    for m in matches:
+        before = [by_id[b] for b in m.after if b in by_id]
+        # Un même libellé pour tous les matchs de poule qui précèdent : le diagnostic parle
+        # alors de « la fin des poules A, B », pas de chacun des matchs.
+        pools = sorted({p.pool for p in before if p.stage is MatchStage.POOL and p.pool})
+        end_of_pools = (
+            f"la fin des poules {', '.join(pools)}"
+            if len(pools) > 1
+            else f"la fin de la poule {pools[0]}"
+            if pools
+            else "la fin des poules"
+        )
+        for prev in before:
+            after_what = end_of_pools if prev.stage is MatchStage.POOL else prev.label or prev.id
+            label = f"{m.label or m.id} après {after_what}"
+            constraints.append(Precedence(prev.id, m.id, slots, rest, label))
 
     return Problem(
         variables=variables,

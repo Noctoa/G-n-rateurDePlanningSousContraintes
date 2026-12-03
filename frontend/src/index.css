@@ -1810,3 +1810,154 @@ button.cell-move.worse:hover:not(:disabled) {
   padding: 0.15rem 0.6rem;
   font-size: 0.8rem;
 }
+
+/* --- Phase finale et résultats (#19) ----------------------------------------------- */
+
+.checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+  margin: 0.25rem 0 0.75rem;
+}
+.checkbox input {
+  margin-top: 0.3rem;
+  accent-color: var(--accent);
+}
+
+.match-card.knockout {
+  border-left-color: var(--warn);
+  background: linear-gradient(var(--warn-bg), var(--surface) 70%);
+}
+.card-team.pending {
+  cursor: default;
+  font-weight: 500;
+  font-style: italic;
+  color: var(--muted);
+}
+.card-team.pending:hover {
+  text-decoration: none;
+}
+
+.results {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+.results h3,
+.results h4 {
+  margin: 0;
+}
+.results-heading p {
+  margin: 0.25rem 0 0;
+}
+.champion {
+  display: inline-block;
+  padding: 0.4rem 0.8rem;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--text);
+}
+
+.standings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+.standing-table th,
+.standing-table td {
+  padding: 0.3rem 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.standing-table tr.qualified td:first-child {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.badge-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.bracket {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.bracket-round {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 0.75rem;
+  min-width: 13rem;
+  flex: 1;
+}
+.bracket-match {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warn);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  background: var(--surface);
+  display: grid;
+  gap: 0.15rem;
+}
+.bracket-match.pending {
+  border-left-color: var(--border);
+}
+.bracket-label {
+  font-size: 0.85rem;
+}
+.bracket-team {
+  overflow-wrap: anywhere;
+}
+.bracket-match.pending .bracket-team {
+  color: var(--muted);
+  font-style: italic;
+}
+.bracket-team.winner {
+  font-weight: 700;
+}
+.bracket-team.winner::after {
+  content: ' ✓';
+  color: var(--ok);
+}
+.bracket-team.loser {
+  color: var(--muted);
+}
+
+.score-inputs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.score-inputs input {
+  width: 3.2rem;
+  text-align: center;
+}
+.score-inputs.invalid input {
+  border-color: var(--danger);
+}
+.score-hint {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+.pool-scores summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.3rem 0;
+}
+.score-table td {
+  padding: 0.25rem 0.4rem;
+  vertical-align: middle;
+}
+.score-table td.home {
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .score-table td:first-child {
+    display: none;
+  }
+}

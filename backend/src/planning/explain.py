@@ -39,6 +39,7 @@ SHORT_NAMES: dict[H, str] = {
     H.SLOT_QUOTA_MAX: "créneau complet",
     H.SLOT_QUOTA_MIN: "créneau trop peu rempli",
     H.LOCKED_MATCH: "match verrouillé",
+    H.PRECEDENCE: "ordre de la phase finale",
 }
 
 
@@ -108,7 +109,11 @@ class _Context:
 
     def match(self, match_id: str) -> str:
         m = self.matches.get(match_id)
-        return f"{self.team(m.home)} – {self.team(m.away)}" if m else match_id
+        if m is None:
+            return match_id
+        if not m.resolved and m.label:
+            return m.label
+        return f"{self.team(m.home)} – {self.team(m.away)}"
 
 
 def _shared_team(ctx: _Context, moved: list[str], v: Violation) -> str | None:
@@ -122,6 +127,7 @@ def _shared_team(ctx: _Context, moved: list[str], v: Violation) -> str | None:
 # Ordre d'affichage des raisons : la plus parlante d'abord.
 _PRIORITY = [
     H.LOCKED_MATCH,
+    H.PRECEDENCE,
     H.TEAM_UNAVAILABLE,
     H.FIELD_UNAVAILABLE,
     H.TEAM_ONE_MATCH_PER_SLOT,
@@ -152,7 +158,11 @@ def _reason(
         key = ("pair", team, others[0])
     elif c is H.TEAM_UNAVAILABLE and v.matches and v.matches[0] in placement:
         at = placement[v.matches[0]].slot_id
-        busy = [t for t in ctx.matches[v.matches[0]].teams if at in ctx.teams[t].unavailable_slots]
+        busy = [
+            t
+            for t in ctx.matches[v.matches[0]].possible_teams
+            if at in ctx.teams[t].unavailable_slots
+        ]
         if busy:
             msg = f"{ctx.team(busy[0])} est indisponible le {ctx.slot(at)}"
     elif c is H.FIELD_UNAVAILABLE and v.matches and v.matches[0] in placement:
@@ -179,6 +189,11 @@ def _reason(
     elif c is H.SLOT_QUOTA_MIN and v.slots:
         need = ctx.slots[v.slots[0]].min_matches
         msg = f"le {ctx.slot(v.slots[0])} n'aurait plus ses {need} match(s) minimum"
+    elif c is H.PRECEDENCE and len(v.matches) == 2:
+        before, after = v.matches
+        rest = ctx.tournament.rules.min_rest_minutes
+        pause = f" (+ {rest} min de repos)" if rest else ""
+        msg = f"{ctx.match(after)} doit attendre la fin de {ctx.match(before)}{pause}"
     elif c is H.LOCKED_MATCH and v.matches:
         msg = f"{ctx.match(v.matches[0])} est verrouillé à sa place"
     elif c is H.FIELD_CAPACITY and others:

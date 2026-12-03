@@ -89,6 +89,8 @@ export function normalize(input: Tournament): Tournament {
     format: rest.format ?? 'round_robin',
     incompatibilities: rest.incompatibilities ?? [],
     locked_matches: rest.locked_matches ?? [],
+    knockout: rest.knockout ?? null,
+    results: rest.results ?? [],
     rules: {
       min_rest_minutes: rest.rules?.min_rest_minutes ?? 0,
       max_matches_per_team_per_day: rest.rules?.max_matches_per_team_per_day ?? null,

@@ -39,6 +39,27 @@
       "title": "Incompatibility",
       "type": "object"
     },
+    "Knockout": {
+      "additionalProperties": false,
+      "description": "Phase finale à élimination directe, après les poules (#19).\n\nLes `qualifiers_per_pool` premiers de chaque poule sont qualifiés. Le tableau croise\nles poules : les 1ers rencontrent les derniers qualifiés (1A–2B, 1B–2A…).",
+      "properties": {
+        "qualifiers_per_pool": {
+          "default": 2,
+          "description": "Qualifiés par poule ; le total doit être 2, 4, 8, 16…",
+          "minimum": 1,
+          "title": "Qualifiers Per Pool",
+          "type": "integer"
+        },
+        "third_place": {
+          "default": false,
+          "description": "Petite finale entre les perdants des demi-finales.",
+          "title": "Third Place",
+          "type": "boolean"
+        }
+      },
+      "title": "Knockout",
+      "type": "object"
+    },
     "LockedMatch": {
       "additionalProperties": false,
       "description": "Un match fixé à l'avance (contrainte dure H10), par exemple déjà annoncé au public.\n\nLe match est désigné par ses deux équipes (dans n'importe quel ordre) et, en aller-retour,\npar la manche : cette désignation reste valable si les identifiants `M001`… changent.",
@@ -88,6 +109,33 @@
         "slot_id"
       ],
       "title": "LockedMatch",
+      "type": "object"
+    },
+    "MatchResult": {
+      "additionalProperties": false,
+      "description": "Score d'un match joué. En phase finale, pas de match nul : tirs au but compris.",
+      "properties": {
+        "match_id": {
+          "title": "Match Id",
+          "type": "string"
+        },
+        "home_score": {
+          "minimum": 0,
+          "title": "Home Score",
+          "type": "integer"
+        },
+        "away_score": {
+          "minimum": 0,
+          "title": "Away Score",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "match_id",
+        "home_score",
+        "away_score"
+      ],
+      "title": "MatchResult",
       "type": "object"
     },
     "Rules": {
@@ -362,6 +410,26 @@
         "$ref": "#/$defs/LockedMatch"
       },
       "title": "Locked Matches",
+      "type": "array"
+    },
+    "knockout": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Knockout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Phase finale à élimination directe après les poules."
+    },
+    "results": {
+      "description": "Scores saisis : ils classent les poules et remplissent le tableau final.",
+      "items": {
+        "$ref": "#/$defs/MatchResult"
+      },
+      "title": "Results",
       "type": "array"
     },
     "weights": {

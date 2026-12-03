@@ -12,9 +12,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from time import perf_counter
 
-from planning.domain.models import Match, Tournament
+from planning.domain.models import Match, MatchStage, Schedule, Tournament
 from planning.solver.backtracking import SolveResult, SolveStats, SolveStatus, StopCallback
 from planning.solver.csp import Value
+from planning.solver.knockout_seed import seed_knockout
 from planning.solver.round_seed import seed_rounds
 from planning.solver.tournament import build_problem
 
@@ -47,13 +48,14 @@ class _Search:
         deadline: float | None,
         should_stop: StopCallback | None,
         preferred: dict[str, Value] | None = None,
+        reference: Schedule | None = None,
     ) -> None:
         self.tournament = tournament
         self.matches = matches
         self.stats = stats
         self.deadline = deadline
         self.should_stop = should_stop
-        self.problem = build_problem(tournament, matches)
+        self.problem = build_problem(tournament, matches, reference)
         self.slots = sorted(tournament.slots, key=lambda s: s.starts_at)
         self.width = len(tournament.fields)
         self.values = [(s.id, f.id) for s in self.slots for f in tournament.fields]
@@ -77,22 +79,70 @@ class _Search:
                 if gap < tournament.rules.min_rest_minutes * 60:
                     mask |= self.slot_masks[j]
             self.rest_masks.append(mask)
+        # H11 (phase finale) : valeurs interdites à un successeur d'un match placé au créneau
+        # i (il commencerait trop tôt), et à un prédécesseur (il finirait trop tard).
+        rest = tournament.rules.min_rest_minutes * 60
+        self.succ_block = [
+            sum(
+                self.slot_masks[j]
+                for j, b in enumerate(self.slots)
+                if (b.starts_at - a.ends_at).total_seconds() < rest
+            )
+            for a in self.slots
+        ]
+        self.pred_block = [
+            sum(
+                self.slot_masks[j]
+                for j, b in enumerate(self.slots)
+                if (a.starts_at - b.ends_at).total_seconds() < rest
+            )
+            for a in self.slots
+        ]
+        position = {m.id: i for i, m in enumerate(matches)}
+        self.predecessors: dict[int, set[int]] = {
+            i: {position[p] for p in m.after if p in position} for i, m in enumerate(matches)
+        }
+        self.successors: dict[int, set[int]] = {i: set() for i in range(len(matches))}
+        for i, preds in self.predecessors.items():
+            for p in preds:
+                self.successors[p].add(i)
+        self.ordered = [bool(m.after) for m in matches]
         self.teams = [frozenset(match.teams) for match in matches]
         incompatible = {frozenset(inc.teams) for inc in tournament.incompatibilities}
         self.shared = [[bool(a & b) for b in self.teams] for a in self.teams]
+        # H7 sur les équipes possibles (phase finale : toutes les candidates).
+        possible = [frozenset(m.possible_teams) for m in matches]
         self.incompatible = [
-            [any(frozenset((x, y)) in incompatible for x in a for y in b) for b in self.teams]
-            for a in self.teams
+            [
+                i != j and any(frozenset((x, y)) in incompatible for x in a for y in b)
+                for j, b in enumerate(possible)
+            ]
+            for i, a in enumerate(possible)
         ]
+        # Coupe de capacité : matchs de poule seulement (la phase finale compte par tour).
         self.team_scope = {
-            team.id: [i for i, match in enumerate(matches) if team.id in match.teams]
+            team.id: [
+                i
+                for i, match in enumerate(matches)
+                if team.id in match.teams and match.stage is MatchStage.POOL
+            ]
             for team in tournament.teams
         }
+        # H6 : charges (équipe, tour) de chaque match. Un match de poule compte toujours ; un
+        # tour de phase finale compte une fois par jour pour chacune de ses candidates.
+        self.load: list[list[tuple[str, int | None]]] = [
+            [(t, m.round) for t in m.candidates]
+            if m.stage is MatchStage.KNOCKOUT
+            else [(t, None) for t in m.teams]
+            for m in matches
+        ]
+        self.round_day: Counter[tuple[str, int, int]] = Counter()
         domains = self.problem.node_consistent_domains()
         self.initial = {
             i: sum(1 << value_index[value] for value in domains[match.id])
             for i, match in enumerate(matches)
         }
+        self._order_bounds()
         # Re-planification : la place de chaque match dans le planning précédent, essayée en
         # premier. Les matchs non touchés par le changement retrouvent ainsi leur place.
         self.preferred = {
@@ -104,6 +154,35 @@ class _Search:
         self.named_assignment: dict[str, Value] = {}
         self.team_day: Counter[tuple[str, int]] = Counter()
         self.slot_load: Counter[int] = Counter()
+
+    def _slots_of(self, mask: int) -> list[int]:
+        return [j for j, slot_mask in enumerate(self.slot_masks) if mask & slot_mask]
+
+    def _order_bounds(self) -> None:
+        """Consistance d'arc de H11 sur les domaines initiaux, jusqu'au point fixe.
+
+        Un match de poule ne peut pas finir après le dernier départ possible de la phase
+        finale qui en dépend, et réciproquement : les créneaux de fin de tournoi restent
+        ainsi libres pour les finales dès le départ de la recherche.
+        """
+        changed = True
+        while changed:
+            changed = False
+            for s, preds in self.predecessors.items():
+                for p in preds:
+                    if not self.initial[p] or not self.initial[s]:
+                        return
+                    blocked = -1
+                    for i in self._slots_of(self.initial[p]):
+                        blocked &= self.succ_block[i]
+                    pruned = self.initial[s] & ~blocked
+                    blocked = -1
+                    for j in self._slots_of(self.initial[s]):
+                        blocked &= self.pred_block[j]
+                    pruned_p = self.initial[p] & ~blocked
+                    if pruned != self.initial[s] or pruned_p != self.initial[p]:
+                        self.initial[s], self.initial[p] = pruned, pruned_p
+                        changed = True
 
     def check_stop(self) -> None:
         if self.should_stop is not None and self.should_stop():
@@ -117,6 +196,9 @@ class _Search:
         # MRV ; les liens d'équipe/incompatibilité départagent les tailles égales. En
         # re-planification, d'abord les matchs qui peuvent encore garder leur ancienne place :
         # les matchs délogés passent en dernier, dans les cases restées libres.
+        # Phase finale (H11) d'abord : le LCV la pousse vers les derniers créneaux, et les
+        # poules se rangent avant. Dans l'autre sens, les poules occupent la fin du tournoi
+        # et la recherche s'épuise à les en déloger.
         def displaced(v: int) -> bool:
             old = self.preferred.get(v)
             return old is not None and not domains[v] >> old & 1
@@ -125,6 +207,7 @@ class _Search:
             domains,
             key=lambda v: (
                 displaced(v),
+                not self.ordered[v],
                 domains[v].bit_count(),
                 -sum(self.shared[v][other] or self.incompatible[v][other] for other in domains),
                 v,
@@ -138,6 +221,8 @@ class _Search:
                 (1 << index)
                 | (self.rest_masks[slot] if self.shared[var][other] else 0)
                 | (self.slot_masks[slot] if self.incompatible[var][other] else 0)
+                | (self.succ_block[slot] if other in self.successors[var] else 0)
+                | (self.pred_block[slot] if other in self.predecessors[var] else 0)
             )
 
         def impact(index: int) -> int:
@@ -171,8 +256,14 @@ class _Search:
         self.assignment[var] = index
         self.named_assignment[self.matches[var].id] = self.values[index]
         slot = index // self.width
-        for team in self.teams[var]:
-            self.team_day[team, self.day_of[slot]] += 1
+        day = self.day_of[slot]
+        for team, round_no in self.load[var]:
+            if round_no is None:
+                self.team_day[team, day] += 1
+                continue
+            if self.round_day[team, round_no, day] == 0:
+                self.team_day[team, day] += 1
+            self.round_day[team, round_no, day] += 1
         self.slot_load[slot] += 1
         self.stats.max_depth = max(self.stats.max_depth, len(self.assignment))
 
@@ -180,8 +271,14 @@ class _Search:
         index = self.assignment.pop(var)
         del self.named_assignment[self.matches[var].id]
         slot = index // self.width
-        for team in self.teams[var]:
-            self.team_day[team, self.day_of[slot]] -= 1
+        day = self.day_of[slot]
+        for team, round_no in self.load[var]:
+            if round_no is None:
+                self.team_day[team, day] -= 1
+                continue
+            self.round_day[team, round_no, day] -= 1
+            if self.round_day[team, round_no, day] == 0:
+                self.team_day[team, day] -= 1
         self.slot_load[slot] -= 1
 
     def propagate(self, var: int, index: int, domains: dict[int, int]) -> dict[int, int] | None:
@@ -198,8 +295,14 @@ class _Search:
                 mask &= ~self.rest_masks[slot]
             if self.incompatible[var][other]:
                 mask &= ~self.slot_masks[slot]
+            if other in self.successors[var]:
+                mask &= ~self.succ_block[slot]
+            elif other in self.predecessors[var]:
+                mask &= ~self.pred_block[slot]
             if limit is not None and any(
-                self.team_day[team, day] >= limit for team in self.teams[other]
+                self.team_day[team, day] >= limit
+                and (round_no is None or self.round_day[team, round_no, day] == 0)
+                for team, round_no in self.load[other]
             ):
                 mask &= ~self.day_masks[day]
             if quota is not None and self.slot_load[slot] >= quota:
@@ -292,8 +395,11 @@ def solve_guided(
     timeout_seconds: float | None = 10.0,
     should_stop: StopCallback | None = None,
     preferred: dict[str, Value] | None = None,
+    reference: Schedule | None = None,
 ) -> SolveResult:
-    """`preferred` : place à essayer en premier pour chaque match (planning précédent)."""
+    """`preferred` : place à essayer en premier pour chaque match (planning précédent).
+
+    `reference` : planning précédent ; les matchs déjà joués (avec un score) y restent."""
     started = perf_counter()
     stats = SolveStats()
     deadline = None if timeout_seconds is None else started + timeout_seconds
@@ -303,14 +409,20 @@ def solve_guided(
             raise _StoppedError(SolveStatus.CANCELLED)
         if deadline is not None and perf_counter() >= deadline:
             raise _StoppedError(SolveStatus.TIMEOUT)
-        # L'amorçage par journées ignore le planning précédent : inutile en re-planification.
-        if not preferred:
+        # Les amorçages ignorent le planning précédent : inutiles en re-planification.
+        if not preferred and any(m.after for m in matches):
+            seed_budget = 2.0 if timeout_seconds is None else timeout_seconds * 0.4
+            seeded = seed_knockout(tournament, matches, seed_budget, should_stop)
+            if seeded is not None:
+                seeded.stats.elapsed_seconds = perf_counter() - started
+                return seeded
+        elif not preferred:
             seed_budget = 0.1 if timeout_seconds is None else min(0.1, timeout_seconds * 0.2)
             seeded = seed_rounds(tournament, matches, seed_budget, should_stop)
             if seeded is not None:
                 seeded.stats.elapsed_seconds = perf_counter() - started
                 return seeded
-        search = _Search(tournament, matches, stats, deadline, should_stop, preferred)
+        search = _Search(tournament, matches, stats, deadline, should_stop, preferred, reference)
         status = search.run()
     except _StoppedError as stopped:
         status = stopped.status

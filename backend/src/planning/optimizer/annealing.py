@@ -108,7 +108,7 @@ class _Annealer:
         assignment: dict[Variable, Value],
         reference: Schedule | None = None,
     ) -> None:
-        self.problem = build_problem(tournament, matches)
+        self.problem = build_problem(tournament, matches, reference)
         domains = self.problem.node_consistent_domains()
         self.domain_list = domains
         self.domain_set = {v: set(d) for v, d in domains.items()}

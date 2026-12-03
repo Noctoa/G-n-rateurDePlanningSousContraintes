@@ -32,6 +32,7 @@ from planning.domain.models import Tournament
 from planning.explain import MatchExplanation, explain_match
 from planning.persistence import Store, TournamentBusyError
 from planning.scoring import score
+from planning.standings import ResultsView, results_view
 
 router = APIRouter(prefix="/api")
 
@@ -133,6 +134,20 @@ def validate_tournament(
         ),
         warnings=precheck(tournament, matches),
     )
+
+
+@router.post(
+    "/tournaments/results",
+    tags=["tournois"],
+    summary="Classements et tableau final",
+    description="D'après les scores saisis (`results`) : classement de chaque poule "
+    "(3 points la victoire, 1 le nul ; départage à la différence de buts puis aux buts "
+    "marqués), tableau à élimination directe rempli au fil des résultats (les qualifiés "
+    "d'une poule sont connus quand tous ses matchs ont un score ; le vainqueur d'un match "
+    "passe au tour suivant), et vainqueur du tournoi s'il est connu.",
+)
+def tournament_results(tournament: Tournament) -> ResultsView:
+    return results_view(tournament)
 
 
 # --- Bibliothèque ------------------------------------------------------------------------

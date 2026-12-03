@@ -6,8 +6,10 @@ const sameTeams = (lock: LockedMatch, match: Match) =>
   new Set([lock.teams[0], lock.teams[1], match.home, match.away]).size === 2 &&
   lock.teams.includes(match.home)
 
-/** Verrou du match, s'il y en a un (désigné par ses équipes et la manche). */
+/** Verrou du match, s'il y en a un (désigné par ses équipes et la manche). Les verrous ne
+ * désignent que des matchs de poule : deux équipes peuvent se retrouver en phase finale. */
 export function findLock(t: Tournament, match: Match): LockedMatch | undefined {
+  if (match.stage === 'knockout') return undefined
   return (t.locked_matches ?? []).find(
     (lock) => sameTeams(lock, match) && (lock.leg ?? 1) === match.leg,
   )
@@ -68,7 +70,9 @@ export interface PendingChanges {
   locksRemoved: number
   closed: string[]
   reopened: string[]
-  /** Autres modifications du tournoi (équipes, règles…), hors verrous et terrains fermés. */
+  /** Scores ajoutés, modifiés ou effacés (#19). */
+  scores: number
+  /** Autres modifications du tournoi (équipes, règles…), hors verrous, terrains et scores. */
   otherEdits: boolean
 }
 
@@ -82,19 +86,26 @@ export function pendingChanges(base: Tournament, draft: Tournament): PendingChan
     JSON.stringify({
       ...t,
       locked_matches: [],
+      results: [],
       fields: t.fields.map((f) => ({ ...f, unavailable_slots: [] })),
     })
+  const scoreKey = (t: Tournament) =>
+    new Map((t.results ?? []).map((r) => [r.match_id, `${r.home_score}-${r.away_score}`]))
+  const scoresBefore = scoreKey(base)
+  const scoresAfter = scoreKey(draft)
+  const scoreIds = new Set([...scoresBefore.keys(), ...scoresAfter.keys()])
   return {
     locksAdded: [...after].filter((x) => !before.has(x)).length,
     locksRemoved: [...before].filter((x) => !after.has(x)).length,
     closed: [...closedAfter].filter((x) => !closedBefore.has(x)),
     reopened: [...closedBefore].filter((x) => !closedAfter.has(x)),
+    scores: [...scoreIds].filter((id) => scoresBefore.get(id) !== scoresAfter.get(id)).length,
     otherEdits: strip(base) !== strip(draft),
   }
 }
 
 export const hasPendingChanges = (p: PendingChanges) =>
-  p.locksAdded + p.locksRemoved + p.closed.length + p.reopened.length > 0 || p.otherEdits
+  p.locksAdded + p.locksRemoved + p.closed.length + p.reopened.length + p.scores > 0 || p.otherEdits
 
 /** Changements du diff indexés par match, pour marquer les cartes de la grille. */
 export function changesByMatch(moved: MatchChange[] | undefined): Map<string, MatchChange> {

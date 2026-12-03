@@ -74,6 +74,8 @@ SUGGESTIONS: dict[H, str] = {
     H.SLOT_QUOTA_MAX: "augmenter le nombre maximum de matchs des créneaux concernés",
     H.SLOT_QUOTA_MIN: "baisser le nombre minimum de matchs des créneaux concernés",
     H.LOCKED_MATCH: "déverrouiller ou déplacer les matchs verrouillés concernés",
+    H.PRECEDENCE: "ajouter des créneaux après les poules, ou réduire le repos minimum, pour "
+    "laisser le temps de jouer la phase finale",
 }
 
 
@@ -151,7 +153,7 @@ def _check_capacity(t: Tournament, matches: list[Match], places: dict[str, int])
 def _team_matches(matches: list[Match]) -> dict[str, list[Match]]:
     by_team: dict[str, list[Match]] = defaultdict(list)
     for m in matches:
-        for team_id in m.teams:
+        for team_id in m.known_teams:
             by_team[team_id].append(m)
     return by_team
 
@@ -165,6 +167,8 @@ def _check_match_domains(
 ) -> list[Conflict]:
     conflicts = []
     for m in matches:
+        if not m.resolved:  # phase finale : équipes encore inconnues
+            continue
         home, away = t.team(m.home), t.team(m.away)
         common = set(s.id for s in _usable_slots(home, t, places)) & set(
             s.id for s in _usable_slots(away, t, places)
@@ -443,8 +447,10 @@ def find_conflict(
 
 
 def explain_conflict(core: list[Constraint], minimal: bool) -> Conflict:
-    refs = [ConstraintRef(id=c.id, label=c.label) for c in core]
-    names = [f"« {c.label} » ({c.id})" for c in core]
+    # Plusieurs contraintes peuvent partager un libellé (H11 : « après la fin des poules »).
+    unique = list({(c.id, c.label): c for c in core}.values())
+    refs = [ConstraintRef(id=c.id, label=c.label) for c in unique]
+    names = [f"« {c.label} » ({c.id})" for c in unique]
     if len(names) == 1:
         explanation = f"La règle {names[0]} ne peut pas être respectée."
     elif len(names) == 2:
@@ -468,5 +474,5 @@ def explain_conflict(core: list[Constraint], minimal: bool) -> Conflict:
         source="search",
         constraints=refs,
         explanation=explanation,
-        suggestions=_suggestions(c.id for c in core),
+        suggestions=_suggestions(c.id for c in unique),
     )

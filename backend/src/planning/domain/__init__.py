@@ -5,8 +5,11 @@ from planning.domain.io import load_tournament, tournament_json_schema
 from planning.domain.models import (
     Assignment,
     Incompatibility,
+    Knockout,
     LockedMatch,
     Match,
+    MatchResult,
+    MatchStage,
     Rules,
     Schedule,
     Slot,
@@ -19,8 +22,11 @@ from planning.domain.models import (
 __all__ = [
     "Assignment",
     "Incompatibility",
+    "Knockout",
     "LockedMatch",
     "Match",
+    "MatchResult",
+    "MatchStage",
     "Rules",
     "Schedule",
     "Slot",

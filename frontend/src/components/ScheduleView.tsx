@@ -11,7 +11,7 @@ import {
 } from '../api/client.ts'
 import { applyOption, cellKey, formatDelta } from '../lib/explain.ts'
 import { download, slug } from '../lib/download.ts'
-import { formatDay } from '../lib/format.ts'
+import { describePlace, formatDay } from '../lib/format.ts'
 import {
   involves,
   placedMatches,
@@ -30,6 +30,7 @@ import {
   toggleFieldClosed,
   toggleLock,
 } from '../lib/replan.ts'
+import { isKnockout, isPlaceholder } from '../lib/knockout.ts'
 import { findSlot, slotGrid } from '../lib/tournament.ts'
 import { ScorePanel, type ComparableSchedule } from './ScorePanel.tsx'
 import { ConflictCard } from './ValidationPanel.tsx'
@@ -146,19 +147,26 @@ function MatchCard({
   onDragEnd?: () => void
 }) {
   const { match } = placed
+  const knockout = isKnockout(match)
   const focus = selected !== '' && involves(placed, selected)
   const dim = selected !== '' && !focus
-  const team = (id: string, name: string) => (
-    <button
-      className={`card-team${id === selected ? ' current' : ''}`}
-      title={`Voir le programme de ${name}`}
-      onClick={() => onSelect(id === selected ? '' : id)}
-    >
-      {name}
-    </button>
-  )
+  const team = (id: string, name: string) =>
+    isPlaceholder(id) ? (
+      <span className="card-team pending" title="Équipe connue après les résultats">
+        {name}
+      </span>
+    ) : (
+      <button
+        className={`card-team${id === selected ? ' current' : ''}`}
+        title={`Voir le programme de ${name}`}
+        onClick={() => onSelect(id === selected ? '' : id)}
+      >
+        {name}
+      </button>
+    )
   const classes = [
     'match-card',
+    knockout && 'knockout',
     focus && 'focus',
     dim && 'dim',
     locked && 'locked',
@@ -190,23 +198,28 @@ function MatchCard({
           )}
           {replan && (
             <>
-              <button
-                className={`card-action${locked ? ' active' : ''}`}
-                aria-pressed={locked}
-                title={
-                  locked
-                    ? 'Déverrouiller : ce match pourra être déplacé à la prochaine génération'
-                    : 'Verrouiller ce match ici : il ne bougera pas à la prochaine génération'
-                }
-                onClick={() =>
-                  replan.onDraftChange(
-                    toggleLock(replan.draft, match, placed.slot.id, placed.fieldId),
-                  )
-                }
-              >
-                {locked ? '🔒' : '🔓'}
-                <span className="visually-hidden">{locked ? 'Déverrouiller' : 'Verrouiller'}</span>
-              </button>
+              {/* Un match de phase finale ne se verrouille pas : ses équipes peuvent changer. */}
+              {!knockout && (
+                <button
+                  className={`card-action${locked ? ' active' : ''}`}
+                  aria-pressed={locked}
+                  title={
+                    locked
+                      ? 'Déverrouiller : ce match pourra être déplacé à la prochaine génération'
+                      : 'Verrouiller ce match ici : il ne bougera pas à la prochaine génération'
+                  }
+                  onClick={() =>
+                    replan.onDraftChange(
+                      toggleLock(replan.draft, match, placed.slot.id, placed.fieldId),
+                    )
+                  }
+                >
+                  {locked ? '🔒' : '🔓'}
+                  <span className="visually-hidden">
+                    {locked ? 'Déverrouiller' : 'Verrouiller'}
+                  </span>
+                </button>
+              )}
               <button
                 className={`card-action${closing ? ' active danger' : ''}`}
                 aria-pressed={closing}
@@ -234,8 +247,14 @@ function MatchCard({
       <span className="card-vs">contre</span>
       {team(match.away, placed.awayName)}
       <span className="card-meta">
-        {match.pool && `Poule ${match.pool} · `} Journée {match.round}
-        {match.leg > 1 && ' retour'}
+        {knockout ? (
+          <>🏆 {match.label}</>
+        ) : (
+          <>
+            {match.pool && `Poule ${match.pool} · `} Journée {match.round}
+            {match.leg > 1 && ' retour'}
+          </>
+        )}
       </span>
       {closing && <span className="card-flag danger">Terrain fermé : sera déplacé</span>}
       {!closing && change && (
@@ -264,6 +283,8 @@ function ReplanBar({ base, replan }: { base: Tournament; replan: ReplanControls 
       `${pending.closed.length} case${pending.closed.length > 1 ? 's' : ''} de terrain fermée${pending.closed.length > 1 ? 's' : ''}`,
     pending.reopened.length > 0 &&
       `${pending.reopened.length} rouverte${pending.reopened.length > 1 ? 's' : ''}`,
+    pending.scores > 0 &&
+      `${pending.scores} score${pending.scores > 1 ? 's' : ''} saisi${pending.scores > 1 ? 's' : ''} (matchs joués conservés, tableau final à jour)`,
     pending.otherEdits && 'autres modifications du tournoi',
   ].filter(Boolean)
   const ready = hasPendingChanges(pending)
@@ -548,11 +569,7 @@ export function ScheduleView({
   // Verrous et fermetures : ceux du brouillon en cours d'édition, sinon ceux du planning.
   const live = replan?.draft ?? tournament
   const changes = changesByMatch(job.changes?.moved)
-  const describe = (slotId: string, fieldId: string) => {
-    const s = tournament.slots.find((x) => x.id === slotId)
-    const f = tournament.fields.find((x) => x.id === fieldId)
-    return `${s ? `${formatDay(s.day).split(' ')[0].slice(0, 3)}. ${s.start.slice(0, 5)}` : slotId} · ${f?.name ?? fieldId}`
-  }
+  const describe = (slotId: string, fieldId: string) => describePlace(tournament, slotId, fieldId)
 
   const byPool = new Map<string, typeof tournament.teams>()
   for (const x of tournament.teams) {

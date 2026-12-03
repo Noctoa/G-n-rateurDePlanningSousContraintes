@@ -81,7 +81,7 @@ def plan(
     preferred = (
         {a.match_id: (a.slot_id, a.field_id) for a in reference.assignments} if reference else None
     )
-    result = solve_guided(tournament, matches, timeout_seconds, should_stop, preferred)
+    result = solve_guided(tournament, matches, timeout_seconds, should_stop, preferred, reference)
 
     optimization = None
     if result.status is SolveStatus.SOLVED:
@@ -118,7 +118,7 @@ def plan(
         )
     else:
         core, minimal = find_conflict(
-            build_problem(tournament, matches),
+            build_problem(tournament, matches, reference),
             budget_seconds=conflict_budget_seconds,
             should_stop=should_stop,
         )

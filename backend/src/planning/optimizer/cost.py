@@ -106,7 +106,7 @@ class CostState:
         self.loads: Counter[str] = Counter(f for _, f in assignment.values())
         self.team_slots: dict[str, dict[str, str]] = defaultdict(dict)
         for m, (s, _) in assignment.items():
-            for t in model.matches[m].teams:
+            for t in model.matches[m].known_teams:
                 self.team_slots[t][m] = s
         self.team_costs = {
             t: model.team_cost(t, list(ms.values())) for t, ms in self.team_slots.items()
@@ -131,7 +131,7 @@ class CostState:
             self.loads[old[1]] -= 1
             self.loads[new[1]] += 1
             self.assignment[m] = new
-            for t in self.model.matches[m].teams:
+            for t in self.model.matches[m].known_teams:
                 self.team_slots[t][m] = new[0]
                 teams.add(t)
         for t in teams:

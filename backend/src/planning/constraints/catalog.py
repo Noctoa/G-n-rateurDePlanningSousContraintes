@@ -20,6 +20,7 @@ class HardConstraintId(StrEnum):
     SLOT_QUOTA_MAX = "H8"
     SLOT_QUOTA_MIN = "H9"
     LOCKED_MATCH = "H10"
+    PRECEDENCE = "H11"
 
 
 class SoftConstraintId(StrEnum):

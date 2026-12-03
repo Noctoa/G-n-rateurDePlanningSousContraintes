@@ -112,6 +112,8 @@ class _Placed:
         return self._names.get(team_id, team_id)
 
     def label(self, match: Match) -> str:
+        if not match.resolved and match.label:
+            return match.label
         return f"{self.team(match.home)} – {self.team(match.away)}"
 
 

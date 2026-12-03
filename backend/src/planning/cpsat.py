@@ -34,10 +34,11 @@ from typing import TYPE_CHECKING
 
 from planning.constraints.catalog import SoftConstraintId as S
 from planning.domain.fixtures import generate_matches, locked_matches
-from planning.domain.models import Match, Schedule, Slot, Tournament
+from planning.domain.models import Match, MatchStage, Schedule, Slot, Tournament
 from planning.scoring import LONG_WAIT_THRESHOLD, MOVED_FIELD, MOVED_SLOT
 from planning.solver.backtracking import SolveResult, SolveStats, SolveStatus
 from planning.solver.csp import Value
+from planning.standings import round_loads
 
 if TYPE_CHECKING:  # pragma: no cover
     from ortools.sat.python import cp_model
@@ -96,13 +97,20 @@ class _Model:
         self.slots = sorted(tournament.slots, key=lambda s: s.starts_at)
         teams = {t.id: t for t in tournament.teams}
         locks = locked_matches(tournament, matches)
+        # Re-planification : un match déjà joué (avec un score) reste à sa place.
+        results = {r.match_id for r in tournament.results}
+        played = {
+            a.match_id: (a.slot_id, a.field_id)
+            for a in (reference.assignments if reference else [])
+            if a.match_id in results
+        }
 
         # Variables : une par case autorisée par les contraintes unaires (H3, H4, H10).
         self.x: dict[tuple[str, str, str], cp_model.IntVar] = {}
         for m in matches:
             lock = locks.get(m.id)
             for s in self.slots:
-                if any(s.id in teams[t].unavailable_slots for t in m.teams):
+                if any(s.id in teams[t].unavailable_slots for t in m.possible_teams):
                     continue
                 if lock is not None and lock.slot_id != s.id:
                     continue
@@ -110,6 +118,8 @@ class _Model:
                     if s.id in f.unavailable_slots:
                         continue
                     if lock is not None and lock.field_id not in (None, f.id):
+                        continue
+                    if m.id in played and played[m.id] != (s.id, f.id):
                         continue
                     self.x[m.id, s.id, f.id] = self.model.new_bool_var(f"x_{m.id}_{s.id}_{f.id}")
 
@@ -129,10 +139,12 @@ class _Model:
 
         self.team_matches: dict[str, list[Match]] = defaultdict(list)
         for m in matches:
-            for team_id in m.teams:
+            for team_id in m.known_teams:
                 self.team_matches[team_id].append(m)
 
         rules = tournament.rules
+        loads = round_loads(matches)
+        self._round_day: dict[tuple[tuple[str, ...], date], cp_model.IntVar] = {}
         for team in tournament.teams:
             own = self.team_matches[team.id]
             for s in self.slots:
@@ -144,22 +156,47 @@ class _Model:
                         if gap < rules.min_rest_minutes:
                             self.model.add(self.plays(own, a) + self.plays(own, b) <= 1)
             if rules.max_matches_per_team_per_day is not None:  # H6
+                pool_own = [m for m in own if m.stage is MatchStage.POOL]
                 for day in self.days:
                     self.model.add(
-                        _total(self.plays(own, s) for s in self.slots if s.day == day)
+                        _total(self.plays(pool_own, s) for s in self.slots if s.day == day)
+                        + _total(self.round_on_day(r, day) for r in loads.get(team.id, []))
                         <= rules.max_matches_per_team_per_day
                     )
 
-        for inc in tournament.incompatibilities:  # H7
+        for inc in tournament.incompatibilities:  # H7, sur les équipes possibles
             team_a, team_b = inc.teams
-            both = [m for m in matches if set(m.teams) == {team_a, team_b}]
+            side_a = {m.id for m in matches if team_a in m.possible_teams}
+            side_b = {m.id for m in matches if team_b in m.possible_teams}
+            only_a = [m for m in matches if m.id in side_a - side_b]
+            only_b = [m for m in matches if m.id in side_b - side_a]
+            both = [m for m in matches if m.id in side_a & side_b]
             for s in self.slots:
+                # Interdit : un match de A et un *autre* match de B au même créneau. Avec
+                # u = « au moins un match de A seul ici » : u_A + u_B + (matchs des deux) ≤ 1.
                 self.model.add(
-                    self.plays(self.team_matches[team_a], s)
-                    + self.plays(self.team_matches[team_b], s)
-                    - self.plays(both, s)
-                    <= 1
+                    self.any_plays(only_a, s) + self.any_plays(only_b, s) + self.plays(both, s) <= 1
                 )
+
+        # H11 : début du match ≥ fin de chacun de ses prédécesseurs + repos (en minutes).
+        origin = self.slots[0].starts_at if self.slots else None
+
+        def minutes(m: Match, attr: str) -> cp_model.LinearExpr:
+            assert origin is not None
+            return _total(
+                var * int((getattr(s, attr) - origin).total_seconds() // 60)
+                for s in self.slots
+                for var in self.y.get((m.id, s.id), [])
+            )
+
+        by_id = {m.id: m for m in matches}
+        for m in matches:
+            for before in m.after:
+                if before in by_id:
+                    self.model.add(
+                        minutes(m, "starts_at")
+                        >= minutes(by_id[before], "ends_at") + rules.min_rest_minutes
+                    )
 
         for s in self.slots:  # H8, H9
             load = _total(var for (_, sid, _), var in self.x.items() if sid == s.id)
@@ -176,6 +213,35 @@ class _Model:
     @property
     def days(self) -> list[date]:
         return sorted({s.day for s in self.slots})
+
+    def round_on_day(self, ids: list[str], day: date) -> cp_model.IntVar:
+        """Phase finale (H6) : vaut 1 si l'un des matchs `ids` d'un tour se joue ce jour-là."""
+        key = (tuple(ids), day)
+        if key not in self._round_day:
+            z = self.model.new_bool_var(f"ko_{'_'.join(ids)}_{day}")
+            on_day = [
+                var
+                for mid in ids
+                for s in self.slots
+                if s.day == day
+                for var in self.y.get((mid, s.id), [])
+            ]
+            for var in on_day:
+                self.model.add_implication(var, z)
+            if not on_day:
+                self.model.add(z == 0)
+            self._round_day[key] = z
+        return self._round_day[key]
+
+    def any_plays(self, matches: list[Match], slot: Slot) -> cp_model.LinearExpr:
+        """1 si au moins un des `matches` se joue sur `slot` (0 sinon)."""
+        terms = [var for m in matches for var in self.y.get((m.id, slot.id), [])]
+        if len(terms) <= 1:
+            return _total(terms)
+        u = self.model.new_bool_var(f"any_{slot.id}_{len(terms)}")
+        for var in terms:
+            self.model.add_implication(var, u)
+        return _total([u])
 
     def plays(self, matches: list[Match], slot: Slot) -> cp_model.LinearExpr:
         return _total(var for m in matches for var in self.y.get((m.id, slot.id), []))

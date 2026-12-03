@@ -3,6 +3,7 @@ import {
   api,
   FINAL_STATUSES,
   type JobView,
+  type ResultsView,
   type Schedule,
   type Tournament,
   type ValidationReport,
@@ -11,6 +12,8 @@ import {
 } from './api/client.ts'
 import { AvailabilityGrid } from './components/AvailabilityGrid.tsx'
 import { FieldsEditor } from './components/FieldsEditor.tsx'
+import { KnockoutEditor } from './components/KnockoutEditor.tsx'
+import { ResultsPanel } from './components/ResultsPanel.tsx'
 import {
   HardRulesEditor,
   LockedMatchesEditor,
@@ -24,6 +27,8 @@ import { ValidationPanel } from './components/ValidationPanel.tsx'
 import { TournamentLibrary, ScheduleHistory } from './components/TournamentLibrary.tsx'
 import { EXAMPLES } from './data/examples.ts'
 import { download, slug } from './lib/download.ts'
+import { describePlace } from './lib/format.ts'
+import { withResolved } from './lib/knockout.ts'
 import { emptyTournament, normalize, toExportJson } from './lib/tournament.ts'
 
 const DRAFT_KEY = 'planning:draft'
@@ -189,6 +194,32 @@ function App() {
       clearTimeout(timer)
     }
   }, [tournament])
+
+  // Classements et tableau final du brouillon (scores saisis), une fois le planning affiché.
+  const [results, setResults] = useState<{ view: ResultsView | null; error: string | null }>({
+    view: null,
+    error: null,
+  })
+  const hasSchedule = Boolean(job?.schedule)
+  useEffect(() => {
+    if (!validation?.valid || !hasSchedule) return
+    const controller = new AbortController()
+    api
+      .results(tournament, controller.signal)
+      .then((view) => setResults({ view, error: null }))
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted)
+          setResults((old) => ({ ...old, error: e instanceof Error ? e.message : String(e) }))
+      })
+    return () => controller.abort()
+  }, [validation, tournament, hasSchedule])
+  // Dans la grille, les matchs de phase finale montrent les équipes déjà qualifiées.
+  const shownJob =
+    job && results.view ? { ...job, matches: withResolved(job.matches, results.view.matches) } : job
+  const placeOf = (matchId: string) => {
+    const a = job?.schedule?.assignments.find((x) => x.match_id === matchId)
+    return a && jobTournament ? describePlace(jobTournament, a.slot_id, a.field_id) : undefined
+  }
 
   const running = job?.status === 'pending' || job?.status === 'running'
   const busy = running || saving || submitting
@@ -504,6 +535,14 @@ function App() {
                 <TeamsEditor tournament={tournament} onChange={setTournament} />
               </Section>
               <Section
+                title="Phase finale"
+                hint={tournament.knockout ? 'activée' : undefined}
+                description="Un tableau à élimination directe entre les meilleurs de chaque poule."
+                defaultOpen={Boolean(tournament.knockout)}
+              >
+                <KnockoutEditor tournament={tournament} onChange={setTournament} />
+              </Section>
+              <Section
                 title="Terrains"
                 hint={`${tournament.fields.length} terrains`}
                 description="Les lieux disponibles pour accueillir les matchs."
@@ -748,7 +787,7 @@ function App() {
                 </div>
                 <ScheduleView
                   key={job.job_id}
-                  job={job}
+                  job={shownJob ?? job}
                   tournament={jobTournament}
                   onEdit={busy ? undefined : (schedule) => editSchedule(schedule)}
                   onUndo={
@@ -778,6 +817,15 @@ function App() {
                       : [],
                   )}
                 />
+                {job.schedule && (
+                  <ResultsPanel
+                    tournament={tournament}
+                    view={results.view}
+                    error={results.error}
+                    onChange={setTournament}
+                    when={placeOf}
+                  />
+                )}
                 {job.status === 'timeout' && (
                   <div className="result-actions">
                     <button

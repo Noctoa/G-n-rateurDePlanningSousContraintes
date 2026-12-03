@@ -33,6 +33,7 @@ export const HARD_SHORT: Record<HardConstraintId, string> = {
   H8: 'créneau complet',
   H9: 'créneau trop peu rempli',
   H10: 'match verrouillé',
+  H11: 'ordre de la phase finale',
 }
 
 export const cellKey = (slotId: string, fieldId: string) => `${slotId}|${fieldId}`

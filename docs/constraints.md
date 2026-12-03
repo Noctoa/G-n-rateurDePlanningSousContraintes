@@ -32,7 +32,7 @@ Les créneaux ne se chevauchent jamais (c'est vérifié au chargement du tournoi
 | **Variables** | un match $m \in M$ |
 | **Domaine** de $m$ | les couples $(s, f) \in S \times F$, moins ceux interdits par les contraintes unaires (H3, H4, H10) |
 | **Affectation** | `Assignment(match_id, slot_id, field_id)` ; un `Schedule` complet affecte chaque match une fois |
-| **Contraintes** | les prédicats H1 à H10 ci-dessous |
+| **Contraintes** | les prédicats H1 à H11 ci-dessous |
 
 Taille de l'espace de recherche brut : $(|S| \cdot |F|)^{|M|}$. Pour le dataset `small`
 (15 matchs, 24 couples) c'est $24^{15} \approx 5 \cdot 10^{20}$ ; pour `medium` (56 matchs, 96
@@ -44,7 +44,7 @@ Les contraintes se classent selon leur **arité**, ce qui détermine quand le so
 | Arité | Contraintes | Quand les vérifier |
 |---|---|---|
 | Unaire (1 match) | H3, H4, H10 | Une seule fois, en filtrant les domaines avant la recherche |
-| Binaire (2 matchs) | H1, H2, H5, H7 | À chaque affectation, contre les matchs déjà placés |
+| Binaire (2 matchs) | H1, H2, H5, H7, H11 | À chaque affectation, contre les matchs déjà placés |
 | Globale (n matchs) | H6, H8, H9 | H6 et H8 incrémentalement (compteurs) ; H9 seulement quand plus aucun match ne peut rejoindre le créneau |
 
 ## Contraintes dures
@@ -123,6 +123,31 @@ Les contraintes se classent selon leur **arité**, ce qui détermine quand le so
 - **Remarque** : contrainte unaire. Elle réduit le domaine du match à une case, ou à un
   créneau. Un verrou incompatible avec une indisponibilité, un quota ou un autre verrou est
   signalé avant la recherche.
+
+### H11 — PRECEDENCE : la phase finale se joue après les matchs dont elle dépend
+
+- **Définition** : pour chaque match $m$ et chaque match $p \in \text{after}(m)$,
+  $\text{start}(s_m) - \text{end}(s_p) \geq r$, où $r$ = `rules.min_rest_minutes`.
+- **Exemple** : la demi-finale 1 oppose le 1er de la poule A au 2e de la poule B ; elle ne peut
+  commencer qu'une heure (le repos minimum) après la fin du dernier match des poules A et B. La
+  finale attend de même la fin des deux demi-finales.
+- **Paramètre** : `knockout` : `qualifiers_per_pool` (qualifiés par poule ; le total doit
+  être 2, 4, 8…), `third_place` (petite finale). Les matchs `KO-…` sont générés après ceux
+  des poules, avec leur liste `after`.
+- **Remarque** : contrainte binaire. Le planning est **robuste aux résultats** : il reste
+  valide quelle que soit l'équipe qui se qualifie. Chaque match final connaît ses
+  `candidates` (les équipes qui peuvent encore le jouer) :
+  - H2 et H5 sont garantis par H11 lui-même (une candidate a fini ses matchs de poule, repos
+    compris, et ne joue qu'un match par tour) ;
+  - H3 et H7 portent sur toutes les candidates : une finale évite les créneaux où l'une des
+    finalistes possibles est indisponible ;
+  - H6 compte chaque tour final pour 1 match, chaque jour où se joue un match du tour dont
+    l'équipe est candidate.
+
+  Ce choix est prudent : avec des équipes incompatibles dans deux poules croisées, les deux
+  demi-finales ne se jouent pas en même temps. En échange, saisir les scores ne rend jamais
+  le planning invalide, et une re-planification garde les matchs joués à leur place. Quand
+  les résultats sont connus, les candidates se réduisent aux vraies équipes.
 
 ## Contraintes souples
 

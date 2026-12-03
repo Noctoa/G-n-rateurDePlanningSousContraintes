@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from planning.domain.models import LockedMatch, Match, Tournament, TournamentFormat
+from planning.domain.models import LockedMatch, Match, MatchStage, Tournament, TournamentFormat
 
 _BYE = None
 
@@ -93,7 +93,9 @@ def _team_count(pairs: list[tuple[str, str]]) -> int:
 def generate_matches(tournament: Tournament) -> list[Match]:
     """Liste ordonnée des matchs à placer pour le tournoi (toutes poules confondues).
 
-    Identifiants stables : `M001`, `M002`… dans l'ordre (poule, aller/retour, journée).
+    Identifiants stables : `M001`, `M002`… dans l'ordre (poule, aller/retour, journée), puis
+    la phase finale éventuelle (`KO-QF1`… `KO-F`), dont les équipes sont remplies d'après
+    les résultats déjà saisis (voir `planning.standings`).
     """
     matches: list[Match] = []
     double = tournament.format is TournamentFormat.DOUBLE_ROUND_ROBIN
@@ -118,6 +120,11 @@ def generate_matches(tournament: Tournament) -> list[Match]:
                             pool=pool,
                         )
                     )
+    if tournament.knockout is not None:
+        from planning.standings import knockout_matches  # import circulaire sinon
+
+        results = {r.match_id: r for r in tournament.results}
+        matches += knockout_matches(tournament, matches, results)
     return matches
 
 
@@ -127,5 +134,7 @@ def locked_matches(tournament: Tournament, matches: list[Match]) -> dict[str, Lo
     Un verrou qui ne désigne aucun match de la liste (sous-ensemble de matchs, par exemple)
     est simplement ignoré : il n'y a rien à fixer.
     """
-    by_key = {(frozenset(m.teams), m.leg): m.id for m in matches}
+    # Les verrous désignent des matchs de poule : en phase finale, deux équipes peuvent se
+    # retrouver après s'être déjà rencontrées.
+    by_key = {(frozenset(m.teams), m.leg): m.id for m in matches if m.stage is MatchStage.POOL}
     return {by_key[lock.key]: lock for lock in tournament.locked_matches if lock.key in by_key}

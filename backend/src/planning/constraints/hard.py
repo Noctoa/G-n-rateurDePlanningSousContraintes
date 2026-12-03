@@ -1,4 +1,4 @@
-"""Contraintes dures H1 à H9 (définitions : docs/constraints.md).
+"""Contraintes dures H1 à H11 (définitions : docs/constraints.md).
 
 Chaque classe implémente :
 - `is_satisfied(assignment)` : vérification complète sur la portée (affectation partielle
@@ -11,8 +11,8 @@ Une valeur est un couple `(slot_id, field_id)`.
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Container, Iterable, Iterator, Mapping
+from collections import ChainMap, Counter
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from itertools import pairwise
 
@@ -170,22 +170,44 @@ class MinRest(Constraint):
 
 
 class MaxMatchesPerDay(Constraint):
-    """H6 : une équipe joue au plus `limit` matchs par jour."""
+    """H6 : une équipe joue au plus `limit` matchs par jour.
+
+    `rounds` (phase finale) : pour chaque tour où l'équipe peut jouer, les matchs de ce tour
+    où elle est candidate. Elle n'en jouera qu'un : le tour compte pour 1 match chaque jour
+    où l'un d'eux est placé, que l'équipe se qualifie ou non.
+    """
 
     id = H.MAX_MATCHES_PER_DAY
 
     def __init__(
-        self, variables: Iterable[Variable], slots: Mapping[str, Slot], limit: int, label: str
+        self,
+        variables: Iterable[Variable],
+        slots: Mapping[str, Slot],
+        limit: int,
+        label: str,
+        rounds: Sequence[Sequence[Variable]] = (),
     ) -> None:
-        super().__init__(variables, label)
+        self.own = tuple(variables)
+        self.rounds = [tuple(r) for r in rounds]
+        super().__init__([*self.own, *(v for r in self.rounds for v in r)], label)
         self.day_of: dict[str, date] = {sid: s.day for sid, s in slots.items()}
         self.limit = limit
 
+    def _load(self, assignment: Assignment) -> Counter[date]:
+        per_day = Counter(self.day_of[val[0]] for _, val in _assigned(self.own, assignment))
+        for r in self.rounds:
+            per_day.update({self.day_of[val[0]] for _, val in _assigned(r, assignment)})
+        return per_day
+
     def is_satisfied(self, assignment: Assignment) -> bool:
-        per_day = Counter(self.day_of[val[0]] for _, val in _assigned(self.variables, assignment))
-        return all(n <= self.limit for n in per_day.values())
+        return all(n <= self.limit for n in self._load(assignment).values())
 
     def is_consistent(self, var: Variable, value: Value, assignment: Assignment) -> bool:
+        if self.rounds:
+            return (
+                self._load(ChainMap({var: value}, dict(assignment)))[self.day_of[value[0]]]
+                <= self.limit
+            )
         day = self.day_of[value[0]]
         same_day = sum(
             1
@@ -195,8 +217,7 @@ class MaxMatchesPerDay(Constraint):
         return same_day + 1 <= self.limit
 
     def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
-        same_day = self.day_of[a[0]] == self.day_of[b[0]]
-        return (2 if same_day else 1) <= self.limit
+        return max(self._load({x: a, y: b}).values()) <= self.limit
 
     def may_prune_pairs(self) -> bool:
         return self.limit < 2
@@ -386,3 +407,53 @@ class SlotQuotaMin(Constraint):
 
     def may_prune_pairs(self) -> bool:
         return len(self.variables) - 2 < self.minimum
+
+
+class Precedence(Constraint):
+    """H11 : `after` commence au plus tôt `rest_minutes` après la fin de `before`.
+
+    Phase finale (#19) : un match ne peut se jouer qu'une fois connus ses deux adversaires,
+    donc après la fin des poules concernées, puis après les matchs qui l'alimentent.
+    """
+
+    id = H.PRECEDENCE
+
+    def __init__(
+        self,
+        before: Variable,
+        after: Variable,
+        slots: Mapping[str, Slot],
+        rest_minutes: int,
+        label: str,
+    ) -> None:
+        super().__init__([before, after], label)
+        self.before, self.after = before, after
+        self.slots = slots
+        self.rest_seconds = rest_minutes * 60
+
+    def ordered(self, before_slot: str, after_slot: str) -> bool:
+        first, second = self.slots[before_slot], self.slots[after_slot]
+        return (second.starts_at - first.ends_at).total_seconds() >= self.rest_seconds
+
+    def is_satisfied(self, assignment: Assignment) -> bool:
+        if self.before not in assignment or self.after not in assignment:
+            return True
+        return self.ordered(assignment[self.before][0], assignment[self.after][0])
+
+    def is_consistent(self, var: Variable, value: Value, assignment: Assignment) -> bool:
+        if var == self.before and self.after in assignment:
+            return self.ordered(value[0], assignment[self.after][0])
+        if var == self.after and self.before in assignment:
+            return self.ordered(assignment[self.before][0], value[0])
+        return True
+
+    def supports(self, x: Variable, a: Value, y: Variable, b: Value) -> bool:
+        if x == self.before:
+            return self.ordered(a[0], b[0])
+        return self.ordered(b[0], a[0])
+
+    def removed(
+        self, other: Variable, domain: list[Value], assignment: Assignment, var: Variable
+    ) -> list[Value]:
+        placed = assignment[var]
+        return [b for b in domain if not self.supports(var, placed, other, b)]
