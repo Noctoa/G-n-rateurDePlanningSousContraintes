@@ -104,13 +104,19 @@ def build_problem(
         if slot.max_matches is not None and slot.max_matches < len(tournament.fields):
             constraints.append(
                 SlotQuotaMax(
-                    variables, slot.id, slot.max_matches, f"{slot.id} : {slot.max_matches} max"
+                    variables,
+                    slot.id,
+                    slot.max_matches,
+                    f"{slot.id} : {slot.max_matches} matchs au plus",
                 )
             )
         if slot.min_matches > 0:
             constraints.append(
                 SlotQuotaMin(
-                    variables, slot.id, slot.min_matches, f"{slot.id} : {slot.min_matches} min"
+                    variables,
+                    slot.id,
+                    slot.min_matches,
+                    f"{slot.id} : au moins {slot.min_matches} matchs",
                 )
             )
 

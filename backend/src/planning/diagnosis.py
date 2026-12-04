@@ -305,7 +305,9 @@ def _check_quotas_min(
         ceiling = min(places[s.id], free_teams // 2)
         if s.min_matches <= ceiling:
             continue
-        refs = [ConstraintRef(id=H.SLOT_QUOTA_MIN, label=f"{s.id} : {s.min_matches} min")]
+        refs = [
+            ConstraintRef(id=H.SLOT_QUOTA_MIN, label=f"{s.id} : au moins {s.min_matches} matchs")
+        ]
         why: list[str] = []
         if places[s.id] < s.min_matches:
             refs.append(ConstraintRef(id=H.FIELD_CAPACITY, label="un match par terrain"))
@@ -358,7 +360,7 @@ def _check_locks(t: Tournament, matches: list[Match], places: dict[str, int]) ->
         if places[lock.slot_id] == 0:
             refs = [ConstraintRef(id=H.FIELD_UNAVAILABLE, label="terrains indisponibles")]
             if t.slot(lock.slot_id).max_matches == 0:
-                refs = [ConstraintRef(id=H.SLOT_QUOTA_MAX, label=f"{lock.slot_id} : 0 match max")]
+                refs = [ConstraintRef(id=H.SLOT_QUOTA_MAX, label=f"{lock.slot_id} : aucun match")]
             why = f"le créneau {lock.slot_id} ne peut accueillir aucun match"
             conflicts.append(_lock_conflict(lock, refs, why))
 
