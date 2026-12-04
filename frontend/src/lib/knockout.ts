@@ -65,9 +65,9 @@ export function checkKnockout(t: Tournament, ko: Knockout): KnockoutCheck {
 
 /** Nombres de qualifiés par poule qui donnent un tableau valide. */
 export function validQualifiers(t: Tournament): number[] {
-  const smallest = Math.min(
-    ...pools(t).map((p) => t.teams.filter((team) => (team.pool ?? null) === p).length),
-  )
+  const sizes = pools(t).map((p) => t.teams.filter((team) => (team.pool ?? null) === p).length)
+  // Sans équipe, aucune poule : Math.min() vaudrait Infinity et la boucle ne finirait jamais.
+  const smallest = sizes.length > 0 ? Math.min(...sizes) : 0
   const out: number[] = []
   for (let q = 1; q <= smallest; q++) {
     if (checkKnockout(t, { qualifiers_per_pool: q }).error === null) out.push(q)
