@@ -126,6 +126,11 @@ function App() {
         if (active) {
           setTournaments(items)
           setLibraryError(null)
+          // Tournoi mémorisé absent du serveur (supprimé, autre base) : on garde le
+          // brouillon mais on oublie l'identifiant, sinon génération et sauvegarde échouent en 404.
+          setSelection((current) =>
+            current && !items.some((item) => item.id === current.id) ? null : current,
+          )
         }
       })
       .catch((error: unknown) => {
