@@ -22,7 +22,13 @@ Le cœur du projet est le solveur : un CSP par backtracking (MRV, forward checki
 
 ## Lancement local
 
-Prérequis : [`uv`](https://docs.astral.sh/uv/) et Node.js ≥ 20.
+Le plus simple, avec Docker (back + front, rechargement à chaud) :
+
+```bash
+docker compose up     # → http://localhost:5173 (API : http://localhost:8000/docs)
+```
+
+Sans Docker, prérequis : [`uv`](https://docs.astral.sh/uv/) et Node.js ≥ 20.
 
 ```bash
 # Backend → http://localhost:8000 (docs : /docs)

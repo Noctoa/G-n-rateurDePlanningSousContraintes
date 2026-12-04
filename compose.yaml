@@ -1,0 +1,43 @@
+# Environnement de dev : backend + frontend avec rechargement à chaud.
+#   docker compose up        → http://localhost:5173 (API : http://localhost:8000/docs)
+# Le code est monté depuis l'hôte ; le venv, node_modules et la base SQLite vivent
+# dans des volumes Docker pour ne pas écraser ceux de l'hôte.
+services:
+  backend:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    working_dir: /app/backend
+    command: uv run uvicorn planning.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      UV_PROJECT_ENVIRONMENT: /venv
+      UV_LINK_MODE: copy
+      PLANNING_DB_PATH: /data/planning.sqlite3
+    volumes:
+      - .:/app
+      - backend-venv:/venv
+      - backend-data:/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/tournaments')"]
+      interval: 3s
+      start_period: 120s
+
+  frontend:
+    image: node:22-bookworm-slim
+    working_dir: /app/frontend
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      API_URL: http://backend:8000
+    volumes:
+      - .:/app
+      - frontend-node-modules:/app/frontend/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  backend-venv:
+  backend-data:
+  frontend-node-modules:
